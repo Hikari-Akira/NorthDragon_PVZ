@@ -1,0 +1,31 @@
+{
+  "id": "demo_with_art",
+  "name": "北地龙测试体 A",
+  "author": "潇洒的转转笔（同人占位）",
+  "description": "Phase 0A 验证用角色：配置了真实测试图片，用于验证打包后正常读取立绘。",
+  "artwork": "./assets/ocs/test_dragon.png",
+  "themeColor": "#3b82f6",
+  "defenderForms": [
+    {
+      "formId": "base",
+      "formName": "基础哨兵态",
+      "archetype": "shooter",
+      "cost": 100,
+      "cooldownSec": 5,
+      "maxHp": 300,
+      "params": {
+        "damage": 20,
+        "attackIntervalSec": 1.4,
+        "projectileSpeed": 420
+      }
+    }
+  ],
+  "clonePrototype": {
+    "prototypeId": "clone_northfield_base",
+    "displayName": "北地复制体·雏型",
+    "baseHp": 200,
+    "baseSpeed": 28,
+    "attackDamage": 20,
+    "attackIntervalSec": 1.0
+  }
+}

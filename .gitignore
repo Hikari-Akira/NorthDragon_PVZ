@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build & packaging outputs
+dist/
+dist-electron/
+out/
+release/
+build-artifacts/
+
+# Tooling & test caches
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Logs & OS junk
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Local dev overrides / temporary saves
+.env.local
+.local-saves/
