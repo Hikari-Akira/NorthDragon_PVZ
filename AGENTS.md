@@ -69,4 +69,4 @@
 2. 任何代码或配置修改完成后，提交前**必须**保证 `npm run check`（Windows 下 `npm.cmd run check`）全部通过。
 3. 重大架构或数据格式变更时，同步更新 `AGENTS.md` 或 `docs/OC_SPEC.md`，并在 `docs/PROGRESS.md` 更新当前阶段进度。
 4. 在 `docs/PROGRESS.md` 保持精简（约一页长度），历史记录交给 Git commit。
-5. Git 提交规范：主 `Author` 始终保持仓库所有者配置（勿修改为虚构 AI 身份）；由 AI 协助完成并代为提交时，在 commit message 末尾添加 `Co-authored-by:` 标明实际使用的具体模型与工具（例如 `Co-authored-by: Gemini 4 (Antigravity) <noreply@northfield.local>`、`Co-authored-by: GPT / Codex <noreply@northfield.local>`）。
+5. Git 提交规范：主 `Author` 始终保持仓库所有者配置（勿修改为虚构 AI 身份）；由 AI 协助完成并代为提交时，在 commit message 末尾添加 `Co-authored-by:` 标明实际使用的具体模型与工具（例如 `Co-authored-by: Gemini 4 Hydrogen (Antigravity) <noreply@northfield.local>`、`Co-authored-by: GPT / Codex <noreply@northfield.local>`）。

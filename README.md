@@ -22,6 +22,11 @@ node node_modules/electron/install.js
 ```bat
 npm.cmd run dev
 ```
+> 若工作区父目录（如沙盒目录 `E:\work`）带有 `Low Mandatory Level` 权限限制导致 Electron 无法直接启动，可改用纯网页快速预览：
+> ```bat
+> npm.cmd run dev:web
+> ```
+> 然后用浏览器打开控制台显示的本地地址（默认 `http://localhost:5173/`）。
 
 ### 3. 运行全套自动化检查（每次提交前必跑）
 ```bat
@@ -33,7 +38,7 @@ npm.cmd run check
 ```bat
 npm.cmd run pack:win
 ```
-打包产物位于 `release/win-unpacked/`，可直接压缩发给群友解压运行（**勿将 `release/` 或 `node_modules/` 提交到 Git**）。若打包时拉取二进制较慢，可在 PowerShell 中提前设置镜像：
+打包产物位于 `release/win-unpacked/`，可直接压缩发给群友解压运行（**勿将 `release/` 或 `node_modules/` 提交到 Git**）。注意：如果工作区父目录带有 `Low Mandatory Level` 沙盒权限限制，请把 `release/win-unpacked/` **复制到桌面或其他普通文件夹**后再双击 `NorthfieldDragonOC.exe` 测试。若打包时拉取二进制较慢，可在 PowerShell 中提前设置镜像：
 ```powershell
 $env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
 $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/"
