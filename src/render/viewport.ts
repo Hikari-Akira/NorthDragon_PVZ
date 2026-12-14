@@ -9,14 +9,53 @@ export interface GridLayout {
   cols: number;
 }
 
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export const DEFAULT_GRID_LAYOUT: GridLayout = {
   originX: 250,
-  originY: 165,
-  cellWidth: 122,
-  cellHeight: 122,
+  originY: 160,
+  cellWidth: 118,
+  cellHeight: 132,
   rows: 5,
   cols: 9
 };
+
+export const HUD_LAYOUT = {
+  seedBank: { x: 24, y: 12, w: 856, h: 114 } satisfies Rect,
+  sunCounter: { x: 34, y: 20, w: 104, h: 98 } satisfies Rect,
+  cardSlotCount: 8,
+  cardStartX: 148,
+  cardY: 20,
+  cardWidth: 80,
+  cardHeight: 98,
+  cardGap: 7,
+  shovelSlot: { x: 890, y: 16, w: 96, h: 104 } satisfies Rect,
+  speedButton: { x: 1316, y: 18, w: 120, h: 48 } satisfies Rect,
+  menuButton: { x: 1450, y: 18, w: 126, h: 48 } satisfies Rect
+} as const;
+
+export function getCardSlotRect(index: number): Rect {
+  return {
+    x: HUD_LAYOUT.cardStartX + index * (HUD_LAYOUT.cardWidth + HUD_LAYOUT.cardGap),
+    y: HUD_LAYOUT.cardY,
+    w: HUD_LAYOUT.cardWidth,
+    h: HUD_LAYOUT.cardHeight
+  };
+}
+
+export function pointInRect(point: WorldPoint, rect: Rect): boolean {
+  return (
+    point.x >= rect.x &&
+    point.x <= rect.x + rect.w &&
+    point.y >= rect.y &&
+    point.y <= rect.y + rect.h
+  );
+}
 
 export interface WorldPoint {
   x: number;

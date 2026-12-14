@@ -12,7 +12,8 @@
 - [x] 工具链初始化（TS 5.9 strict / Vite 8 / electron-vite 6 / Electron 45 / electron-builder 26 / ESLint / Vitest 5 / Zod 4）
 - [x] `src/content/` 自动扫描与 Zod + 交叉引用校验 + `tests/` 9 项自动化测试
 - [x] Electron 安全外壳（`contextIsolation` + 受限 `preload`）+ `1600×900` 自适应 Canvas + 真图/缺图双路径验证 + `userData` 隔离与 `.bak` 存档测试
-- [x] `npm.cmd run check` 全绿，且已在中文含空格路径下完成独立打包运行验证
+- [x] 经典 PvZ 布局视觉重构（草坪石碑主菜单、OC 图鉴、昼间 5×9 草坪、木质选卡栏、铲子、波次进度条与 `F3` 隐藏调试面板）
+- [x] `npm.cmd run check` 全绿，且已在 `E:\work` 沙盒目录之外的中文含空格路径下完成独立打包运行验证
 
 ## Phase 0B 准备事项
 - 在 `src/core/` 实现固定 `30 Tick/s` 战斗模拟循环、5×9 网格、产费/弹道射手/阻挡三大模板、单装备槽破甲穿透、行末保底守卫并发保护、撤回 50% 返还与视觉事件队列。

@@ -1,9 +1,9 @@
 import './ui/styles.css';
-import { mountSmokeApp } from './app/smokeApp';
+import { mountGameApp } from './app/gameApp';
 
 const root = document.getElementById('app');
 if (!root) {
   throw new Error('找不到根节点 #app');
 }
 
-void mountSmokeApp(root);
+void mountGameApp(root);
