@@ -1,0 +1,18 @@
+{
+  "id": "clone_only_scout",
+  "name": "夜鳞斥候",
+  "author": "群友示例",
+  "description": "仅以攻方复制体身份登场的淘气小龙，披着红褐色小围巾，喜欢从庭院东侧小路溜进草坪。",
+  "artwork": "./assets/ocs/clone_scout.png",
+  "themeColor": "#7c6fa6",
+  "defenderForms": [],
+  "clonePrototype": {
+    "prototypeId": "clone_scout_raider",
+    "displayName": "夜鳞斥候复制体",
+    "baseHp": 220,
+    "baseSpeed": 34,
+    "attackDamage": 22,
+    "attackIntervalSec": 0.9,
+    "artwork": "./assets/ocs/clone_scout.png"
+  }
+}

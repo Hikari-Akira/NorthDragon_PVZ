@@ -1,22 +1,19 @@
 {
   "id": "demo_missing_art",
-  "name": "缺图占位测试 OC",
-  "author": "群友（无图占位验证）",
-  "description": "Phase 0A 验证用角色：故意指向不存在的图片路径，用于验证断图时自动回退为占位卡片。",
+  "name": "灰石盾龙",
+  "author": "群友（无图占位）",
+  "description": "行踪飘忽的北地重装盾龙，据说还没有找画师交稿，暂时以战棋木牌形态守护前线。",
   "artwork": "./assets/ocs/not_found_placeholder.png",
-  "themeColor": "#f59e0b",
+  "themeColor": "#64748b",
   "defenderForms": [
     {
       "formId": "base",
-      "formName": "魔力聚能态",
-      "archetype": "producer",
-      "cost": 50,
-      "cooldownSec": 5,
-      "maxHp": 250,
-      "params": {
-        "produceAmount": 25,
-        "produceIntervalSec": 8
-      }
+      "formName": "重甲壁垒",
+      "archetype": "blocker",
+      "cost": 200,
+      "cooldownSec": 12,
+      "maxHp": 800,
+      "params": {}
     }
   ]
 }

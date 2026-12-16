@@ -8,8 +8,8 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
-  background: #101910;
-  color: #2b1d0e;
+  background: #141c12;
+  color: #2b1a09;
   font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
   overflow: hidden;
   user-select: none;
@@ -27,7 +27,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, #1e311b 0%, #0d140c 100%);
+  background: #141c12;
 }
 
 .viewport-frame {
@@ -44,16 +44,14 @@ body {
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
 }
 
-/* PvZ-style Main Menu Overlay */
+/* Main Menu inside 16:9 letterboxed stage so scenic proportions never distort */
 .pvz-menu-overlay {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background:
-    radial-gradient(circle at 20% 20%, rgba(255, 245, 180, 0.35), transparent 45%),
-    linear-gradient(180deg, #6ec4f8 0%, #a9e0fb 34%, #61b33b 35%, #4b942b 100%);
+  background: #141c12;
   z-index: 20;
 }
 
@@ -61,121 +59,127 @@ body {
   display: none;
 }
 
-.pvz-menu-stage {
+.pvz-menu-canvas-box {
   position: relative;
-  width: min(1100px, 92vw);
-  height: min(640px, 86vh);
-  display: grid;
-  grid-template-columns: 1.05fr 0.95fr;
-  gap: 32px;
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72);
+}
+
+.pvz-menu-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pvz-menu-layout {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
   align-items: center;
-  padding: 36px;
+  justify-content: space-between;
+  padding: 4.5% 5.5%;
 }
 
-.pvz-title-board {
-  background: linear-gradient(180deg, #9c6835 0%, #784b20 100%);
-  border: 6px solid #4a2c11;
-  border-radius: 22px;
-  padding: 32px 28px;
+.pvz-title-crest {
+  align-self: flex-start;
+  margin-top: 1%;
+  padding: 18px 26px;
+  border: 4px solid #3b210b;
+  border-radius: 12px;
   box-shadow:
-    inset 0 3px 0 rgba(255, 224, 178, 0.35),
-    0 14px 28px rgba(0, 0, 0, 0.4);
-  color: #fff8e7;
+    inset 0 2px 0 rgba(255, 232, 185, 0.42),
+    0 10px 22px rgba(24, 15, 6, 0.42);
+  color: #fffbeb;
+  max-width: 44%;
 }
 
-.pvz-title-tag {
-  display: inline-block;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: #4a2c11;
-  color: #fde68a;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  margin-bottom: 12px;
-}
-
-.pvz-title-board h1 {
-  margin: 0 0 12px;
-  font-size: clamp(28px, 3.2vw, 42px);
-  line-height: 1.15;
-  text-shadow: 0 3px 0 #3f2209;
-}
-
-.pvz-title-board p {
+.pvz-title-crest h1 {
   margin: 0;
-  font-size: 15px;
-  line-height: 1.65;
-  color: #fef3c7;
+  font-size: clamp(24px, 3vw, 40px);
+  line-height: 1.15;
+  letter-spacing: 1px;
+  text-shadow: 0 3px 0 #3b210b;
 }
 
-.pvz-tombstone-panel {
-  background: linear-gradient(180deg, #8b949e 0%, #666e77 55%, #515860 100%);
-  border: 6px solid #393f46;
-  border-radius: 110px 110px 24px 24px;
-  padding: 46px 34px 32px;
+.pvz-title-sub {
+  margin-top: 8px;
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: 6px;
+  border: 2px solid #3b210b;
+  background: #f5e7c4;
+  color: #4a2a10;
+  font-size: clamp(12px, 1.1vw, 15px);
+  font-weight: 800;
+}
+
+.pvz-menu-signpost {
+  width: min(360px, 34%);
+  padding: 24px 22px;
+  border: 5px solid #3b210b;
+  border-radius: 14px;
   box-shadow:
-    inset 0 4px 0 rgba(255, 255, 255, 0.25),
-    0 18px 34px rgba(0, 0, 0, 0.45);
+    inset 0 3px 0 rgba(255, 232, 185, 0.35),
+    0 16px 32px rgba(18, 12, 5, 0.48);
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.pvz-stone-btn {
+.pvz-wood-btn {
   appearance: none;
-  border: 4px solid #2e3338;
-  border-radius: 14px;
-  padding: 15px 20px;
-  background: linear-gradient(180deg, #a7b0b9 0%, #7d8690 100%);
-  color: #1f2937;
+  border: 3.5px solid #3b210b;
+  border-radius: 9px;
+  padding: 13px 18px;
+  color: #321b08;
   font-family: inherit;
-  font-size: 20px;
+  font-size: clamp(17px, 1.7vw, 22px);
   font-weight: 900;
   letter-spacing: 1px;
   cursor: pointer;
   box-shadow:
-    inset 0 3px 0 rgba(255, 255, 255, 0.4),
-    0 5px 0 #2e3338;
+    inset 0 2px 0 rgba(255, 250, 230, 0.65),
+    0 4px 0 #3b210b;
   transition: transform 0.08s ease, filter 0.12s ease;
 }
 
-.pvz-stone-btn.primary {
-  background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
-  border-color: #713f12;
-  color: #422006;
-  box-shadow:
-    inset 0 3px 0 rgba(255, 255, 255, 0.65),
-    0 5px 0 #713f12;
-  font-size: 23px;
+.pvz-wood-btn.primary {
+  background-color: #f3c44d;
+  font-size: clamp(20px, 2vw, 26px);
+  padding: 16px 20px;
 }
 
-.pvz-stone-btn:hover {
+.pvz-wood-btn.parchment {
+  background-color: #f4e6c3;
+}
+
+.pvz-wood-btn.small {
+  font-size: 16px;
+  padding: 10px 14px;
+}
+
+.pvz-wood-btn:hover {
   filter: brightness(1.06);
   transform: translateY(-1px);
 }
 
-.pvz-stone-btn:active {
+.pvz-wood-btn:active {
   transform: translateY(3px);
-  box-shadow: 0 2px 0 #2e3338;
+  box-shadow: 0 1px 0 #3b210b;
 }
 
-.pvz-stone-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-.pvz-stone-btn.small {
-  font-size: 16px;
-  padding: 11px 12px;
-}
-
-/* Modal Dialogs (Almanac, Pause, Settings) */
+/* Modals (Almanac, Pause, Settings) sharing unified Wood + Parchment look */
 .pvz-modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(10, 16, 10, 0.62);
+  background: rgba(16, 20, 12, 0.62);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -187,18 +191,17 @@ body {
 }
 
 .pvz-wood-modal {
-  width: min(760px, 90vw);
+  width: min(800px, 90vw);
   max-height: 82vh;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #a87139 0%, #7d4f22 100%);
-  border: 6px solid #45270c;
-  border-radius: 20px;
-  padding: 22px 24px;
+  border: 5px solid #3b210b;
+  border-radius: 14px;
+  padding: 20px 24px;
   color: #fffbeb;
   box-shadow:
     inset 0 3px 0 rgba(255, 232, 185, 0.32),
-    0 20px 50px rgba(0, 0, 0, 0.65);
+    0 20px 48px rgba(0, 0, 0, 0.65);
 }
 
 .pvz-wood-modal.compact {
@@ -209,46 +212,51 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   padding-bottom: 10px;
-  border-bottom: 2px solid rgba(69, 39, 12, 0.55);
+  border-bottom: 2px solid rgba(59, 33, 11, 0.55);
 }
 
 .pvz-modal-header h2 {
   margin: 0;
-  font-size: 22px;
-  text-shadow: 0 2px 0 #3f2209;
+  font-size: 23px;
+  text-shadow: 0 2px 0 #3b210b;
 }
 
 .pvz-close-btn {
-  border: 3px solid #45270c;
-  border-radius: 10px;
-  padding: 5px 14px;
-  background: #dc2626;
-  color: #fff;
+  border: 3px solid #3b210b;
+  border-radius: 8px;
+  padding: 6px 14px;
+  background: #d14338;
+  color: #fffbeb;
   font-family: inherit;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 800;
   cursor: pointer;
+  box-shadow: 0 2px 0 #3b210b;
+}
+
+.pvz-close-btn:hover {
+  filter: brightness(1.08);
 }
 
 .pvz-almanac-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 14px;
   overflow-y: auto;
-  padding-right: 4px;
+  padding: 4px;
 }
 
 .pvz-almanac-card {
-  background: #fef3c7;
-  color: #3f2610;
-  border: 4px solid #6b3f16;
-  border-radius: 14px;
+  color: #3b210b;
+  border: 3.5px solid #3b210b;
+  border-radius: 10px;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-shadow: 0 3px 0 rgba(59, 33, 11, 0.45);
 }
 
 .pvz-almanac-head {
@@ -258,15 +266,15 @@ body {
 }
 
 .pvz-almanac-avatar {
-  width: 52px;
-  height: 52px;
-  border-radius: 10px;
-  border: 2px solid #784b20;
+  width: 58px;
+  height: 58px;
+  border-radius: 8px;
+  border: 2.5px solid #3b210b;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 800;
-  color: #fff;
+  color: #fffbeb;
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -278,20 +286,20 @@ body {
 }
 
 .pvz-almanac-name {
-  font-size: 15px;
-  font-weight: 800;
+  font-size: 16px;
+  font-weight: 900;
 }
 
 .pvz-almanac-author {
   font-size: 12px;
-  color: #7c5228;
+  color: #70441d;
 }
 
 .pvz-almanac-desc {
   margin: 0;
   font-size: 12px;
   line-height: 1.5;
-  color: #523618;
+  color: #4a2d11;
 }
 
 .pvz-almanac-stats {
@@ -299,14 +307,15 @@ body {
   flex-wrap: wrap;
   gap: 6px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .pvz-stat-pill {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #fde68a;
-  border: 1px solid #d97706;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(250, 204, 21, 0.38);
+  border: 1.5px solid #784b20;
+  color: #3b210b;
 }
 
 .pvz-menu-stack {
@@ -319,21 +328,23 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
-  background: rgba(69, 39, 12, 0.35);
-  border-radius: 10px;
-  font-size: 14px;
+  padding: 10px 14px;
+  border: 2.5px solid #3b210b;
+  border-radius: 9px;
+  color: #3b210b;
+  font-size: 15px;
+  font-weight: 800;
 }
 
-/* Hidden F3 Debug Drawer (off-screen / tucked away unless toggled) */
+/* Hidden F3 Developer Debug Drawer */
 .debug-drawer {
   position: absolute;
   left: 14px;
   bottom: 14px;
   z-index: 60;
-  width: min(480px, 92vw);
+  width: min(520px, 92vw);
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(15, 23, 42, 0.92);
   border: 1px solid #475569;
   color: #e2e8f0;
@@ -349,6 +360,7 @@ body {
 
 .debug-drawer-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

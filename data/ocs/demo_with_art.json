@@ -1,14 +1,14 @@
 {
   "id": "demo_with_art",
-  "name": "北地龙测试体 A",
-  "author": "潇洒的转转笔（同人占位）",
-  "description": "Phase 0A 验证用角色：配置了真实测试图片，用于验证打包后正常读取立绘。",
+  "name": "北地星龙",
+  "author": "潇洒的转转笔（同人示例）",
+  "description": "守护庭院的北地幼龙哨兵，手捧星霜光球，准备向来犯的复制体发射冷冽星弹。",
   "artwork": "./assets/ocs/test_dragon.png",
   "themeColor": "#3b82f6",
   "defenderForms": [
     {
       "formId": "base",
-      "formName": "基础哨兵态",
+      "formName": "星晶哨兵",
       "archetype": "shooter",
       "cost": 100,
       "cooldownSec": 5,

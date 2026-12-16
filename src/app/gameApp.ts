@@ -1,5 +1,9 @@
 import { loadBundledContent, type ContentBundle } from '@/content/registry';
-import { PvzRenderer, type PlacedPreviewUnit } from '@/render/pvzRenderer';
+import {
+  PvzRenderer,
+  type ClonePreviewUnit,
+  type PlacedPreviewUnit
+} from '@/render/pvzRenderer';
 import {
   HUD_LAYOUT,
   clientToWorld,
@@ -12,6 +16,17 @@ import {
 } from '@/render/viewport';
 import { createDefaultSaveData, type SaveData } from '@/shared/saveSchema';
 
+export type PreviewSceneMode = 'showcase' | 'empty';
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 function buildAlmanacCardsHtml(content: ContentBundle): string {
   return content.ocs
     .map((oc) => {
@@ -23,18 +38,18 @@ function buildAlmanacCardsHtml(content: ContentBundle): string {
             ? '阻挡'
             : firstForm?.archetype === 'shooter'
               ? '射手'
-              : '未设定';
+              : '';
 
-      const statsHtml = firstForm
-        ? `<div class="pvz-almanac-stats">
-            <span class="pvz-stat-pill">定位: ${archetypeLabel}</span>
-            <span class="pvz-stat-pill">费用: ${firstForm.cost}</span>
-            <span class="pvz-stat-pill">生命: ${firstForm.maxHp}</span>
-          </div>`
+      const defenderStatsHtml = firstForm
+        ? `<span class="pvz-stat-pill">守方 · ${archetypeLabel}</span>
+           <span class="pvz-stat-pill">费用 ${firstForm.cost}</span>
+           <span class="pvz-stat-pill">生命 ${firstForm.maxHp}</span>`
         : '';
 
-      const cloneTag = oc.clonePrototype
-        ? `<span class="pvz-stat-pill">含复制体原型</span>`
+      const cloneStatsHtml = oc.clonePrototype
+        ? `<span class="pvz-stat-pill">攻方原型</span>
+           <span class="pvz-stat-pill">耐久 ${oc.clonePrototype.baseHp}</span>
+           <span class="pvz-stat-pill">移速 ${oc.clonePrototype.baseSpeed}</span>`
         : '';
 
       const initial = escapeHtml(oc.name.slice(0, 1));
@@ -42,21 +57,21 @@ function buildAlmanacCardsHtml(content: ContentBundle): string {
       const safeArt = escapeHtml(oc.artwork);
 
       return `
-        <article class="pvz-almanac-card">
+        <article class="pvz-almanac-card parchment-surface">
           <div class="pvz-almanac-head">
             <div class="pvz-almanac-avatar" style="background:${safeColor}">
-              <img src="${safeArt}" alt="${escapeHtml(oc.name)}" onerror="this.remove()" />
+              <img src="${safeArt}" alt="${escapeHtml(oc.name)}" onload="if(this.nextElementSibling)this.nextElementSibling.style.display='none'" onerror="this.remove()" />
               <span>${initial}</span>
             </div>
             <div>
               <div class="pvz-almanac-name">${escapeHtml(oc.name)}</div>
-              <div class="pvz-almanac-author">作者: ${escapeHtml(oc.author ?? '群友')}</div>
+              <div class="pvz-almanac-author">作者：${escapeHtml(oc.author ?? '群友')}</div>
             </div>
           </div>
           <p class="pvz-almanac-desc">${escapeHtml(oc.description)}</p>
           <div class="pvz-almanac-stats">
-            ${statsHtml}
-            ${cloneTag}
+            ${defenderStatsHtml}
+            ${cloneStatsHtml}
           </div>
         </article>
       `;
@@ -64,31 +79,55 @@ function buildAlmanacCardsHtml(content: ContentBundle): string {
     .join('');
 }
 
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+function createShowcaseDefenders(content: ContentBundle): PlacedPreviewUnit[] {
+  const units: PlacedPreviewUnit[] = [];
+  const producer = content.defenderCardById.get('amber_sprout:base');
+  const shooter = content.defenderCardById.get('demo_with_art:base');
+  const missing = content.defenderCardById.get('demo_missing_art:base');
+
+  if (producer) units.push({ row: 1, col: 1, card: producer });
+  if (shooter) units.push({ row: 2, col: 3, card: shooter });
+  if (missing) units.push({ row: 3, col: 0, card: missing });
+  return units;
 }
 
-function createInitialPreviewUnits(content: ContentBundle): PlacedPreviewUnit[] {
-  const units: PlacedPreviewUnit[] = [];
-  const cardA = content.defenderCards[0];
-  const cardB = content.defenderCards[1];
-  if (cardB) {
-    units.push({ row: 2, col: 0, card: cardB });
+function createShowcaseClones(content: ContentBundle): ClonePreviewUnit[] {
+  const clones: ClonePreviewUnit[] = [];
+  const scoutProto = content.clonePrototypeById.get('clone_scout_raider');
+  const northProto = content.clonePrototypeById.get('clone_northfield_base');
+  const helmEq = content.equipmentById.get('demo_helm');
+
+  if (scoutProto) {
+    clones.push({
+      row: 1,
+      worldX: 1180,
+      prototypeEntry: scoutProto
+    });
+    clones.push({
+      row: 3,
+      worldX: 1410,
+      prototypeEntry: scoutProto,
+      ...(helmEq ? { equipment: helmEq } : {})
+    });
+  } else if (northProto) {
+    clones.push({
+      row: 2,
+      worldX: 1380,
+      prototypeEntry: northProto,
+      ...(helmEq ? { equipment: helmEq } : {})
+    });
   }
-  if (cardA) {
-    units.push({ row: 2, col: 2, card: cardA });
-  }
-  return units;
+  return clones;
 }
 
 export async function mountGameApp(root: HTMLElement): Promise<void> {
   const content = loadBundledContent();
   const defaultLevel = content.levels[0];
+  const initialResource = defaultLevel?.startingResource ?? 150;
+
+  const urlParams = new URLSearchParams(window.location.search);
+  let sceneMode: PreviewSceneMode =
+    urlParams.get('scene') === 'empty' ? 'empty' : 'showcase';
 
   root.innerHTML = `
     <div class="game-root">
@@ -96,23 +135,24 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         <canvas id="game-canvas"></canvas>
       </div>
 
-      <!-- PvZ-style Main Menu -->
+      <!-- Hand-painted Scene Main Menu -->
       <section class="pvz-menu-overlay" id="menu-overlay">
-        <div class="pvz-menu-stage">
-          <div class="pvz-title-board">
-            <span class="pvz-title-tag">《北地之龙》群友二创 · 纯 OC 塔防</span>
-            <h1>北地之龙 · OC 防线</h1>
-            <p>
-              当前为经典 PvZ 布局视觉预览版：你可以点右侧 <strong>开始防线</strong>
-              体验昼间草坪、木质选卡栏、悬停放置与铲子撤回，或点开 <strong>群友 OC 图鉴</strong> 查看角色档案。
-            </p>
-          </div>
-          <div class="pvz-tombstone-panel">
-            <button class="pvz-stone-btn primary" id="btn-start-lawn" type="button">开始防线</button>
-            <button class="pvz-stone-btn" id="btn-open-almanac" type="button">群友 OC 图鉴</button>
-            <div class="pvz-stone-row">
-              <button class="pvz-stone-btn small" id="btn-open-settings" type="button">选项设置</button>
-              <button class="pvz-stone-btn small" id="btn-toggle-debug-menu" type="button">调试信息</button>
+        <div class="pvz-menu-canvas-box">
+          <img
+            class="pvz-menu-bg"
+            src="./assets/backgrounds/main-menu.png"
+            alt="北地庭院"
+            onerror="this.style.display='none'"
+          />
+          <div class="pvz-menu-layout">
+            <div class="pvz-title-crest wood-surface">
+              <h1>北地之龙 · OC 防线</h1>
+              <span class="pvz-title-sub">潇洒的转转笔 同人衍生</span>
+            </div>
+            <div class="pvz-menu-signpost wood-surface">
+              <button class="pvz-wood-btn primary" id="btn-start-lawn" type="button">开始防线</button>
+              <button class="pvz-wood-btn parchment parchment-surface" id="btn-open-almanac" type="button">OC 图鉴</button>
+              <button class="pvz-wood-btn parchment parchment-surface" id="btn-open-settings" type="button">选项设置</button>
             </div>
           </div>
         </div>
@@ -120,7 +160,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
       <!-- Almanac Modal -->
       <div class="pvz-modal-backdrop hidden" id="modal-almanac">
-        <div class="pvz-wood-modal">
+        <div class="pvz-wood-modal wood-surface">
           <div class="pvz-modal-header">
             <h2>群友 OC 图鉴</h2>
             <button class="pvz-close-btn" data-close="modal-almanac" type="button">关闭</button>
@@ -133,36 +173,36 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
       <!-- Pause / In-Game Menu Modal -->
       <div class="pvz-modal-backdrop hidden" id="modal-pause">
-        <div class="pvz-wood-modal compact">
+        <div class="pvz-wood-modal compact wood-surface">
           <div class="pvz-modal-header">
             <h2>游戏菜单</h2>
             <button class="pvz-close-btn" data-close="modal-pause" type="button">继续</button>
           </div>
           <div class="pvz-menu-stack">
-            <button class="pvz-stone-btn primary" id="btn-resume-lawn" type="button">返回草坪</button>
-            <button class="pvz-stone-btn small" id="btn-reset-lawn" type="button">重置预览草坪</button>
-            <button class="pvz-stone-btn small" id="btn-pause-almanac" type="button">查看 OC 图鉴</button>
-            <button class="pvz-stone-btn small" id="btn-pause-debug" type="button">开关调试面板 (F3)</button>
-            <button class="pvz-stone-btn small" id="btn-back-title" type="button">返回主界面</button>
+            <button class="pvz-wood-btn primary" id="btn-resume-lawn" type="button">返回庭院</button>
+            <button class="pvz-wood-btn parchment parchment-surface small" id="btn-reset-lawn" type="button">重置当前庭院</button>
+            <button class="pvz-wood-btn parchment parchment-surface small" id="btn-pause-almanac" type="button">查看 OC 图鉴</button>
+            <button class="pvz-wood-btn parchment parchment-surface small" id="btn-pause-settings" type="button">选项设置</button>
+            <button class="pvz-wood-btn parchment parchment-surface small" id="btn-back-title" type="button">返回主界面</button>
           </div>
         </div>
       </div>
 
       <!-- Settings Modal -->
       <div class="pvz-modal-backdrop hidden" id="modal-settings">
-        <div class="pvz-wood-modal compact">
+        <div class="pvz-wood-modal compact wood-surface">
           <div class="pvz-modal-header">
             <h2>选项设置</h2>
             <button class="pvz-close-btn" data-close="modal-settings" type="button">关闭</button>
           </div>
           <div class="pvz-menu-stack">
-            <div class="pvz-setting-row">
+            <div class="pvz-setting-row parchment-surface">
               <span>默认战斗倍速</span>
-              <button class="pvz-stone-btn small" id="btn-setting-speed" type="button">1x</button>
+              <button class="pvz-wood-btn parchment parchment-surface small" id="btn-setting-speed" type="button">1x</button>
             </div>
-            <div class="pvz-setting-row">
-              <span>音效静音（后续阶段接入）</span>
-              <button class="pvz-stone-btn small" id="btn-setting-mute" type="button">关闭</button>
+            <div class="pvz-setting-row parchment-surface">
+              <span>音效静音</span>
+              <button class="pvz-wood-btn parchment parchment-surface small" id="btn-setting-mute" type="button">关闭</button>
             </div>
           </div>
         </div>
@@ -172,8 +212,9 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       <aside class="debug-drawer hidden" id="debug-drawer">
         <div id="env-badge">运行环境检测中...</div>
         <div id="save-status">存档状态: 读取中...</div>
-        <div id="debug-coord">逻辑坐标: (--) | 网格: [--]</div>
+        <div id="debug-coord">逻辑坐标: (--) | 网格: [--] | 预览模式: ${sceneMode}</div>
         <div class="debug-drawer-actions">
+          <button id="btn-toggle-scene" type="button">切换预览: 空场 / 同屏</button>
           <button id="btn-save-test" type="button">写入测试存档</button>
           <button id="btn-load-test" type="button">读取存档验证</button>
           <button id="btn-close-debug" type="button">隐藏 (F3)</button>
@@ -181,6 +222,16 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       </aside>
     </div>
   `;
+
+  // Apply wood & parchment textures via relative DOM URL so packaged file:// resolves cleanly
+  root.querySelectorAll<HTMLElement>('.wood-surface').forEach((el) => {
+    el.style.backgroundImage = "url('./assets/ui/wood_panel_tile.png')";
+    el.style.backgroundRepeat = 'repeat';
+  });
+  root.querySelectorAll<HTMLElement>('.parchment-surface').forEach((el) => {
+    el.style.backgroundImage = "url('./assets/ui/parchment_tile.png')";
+    el.style.backgroundRepeat = 'repeat';
+  });
 
   const stageWrap = root.querySelector<HTMLElement>('#stage-wrap');
   const canvas = root.querySelector<HTMLCanvasElement>('#game-canvas');
@@ -195,6 +246,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   const debugCoordEl = root.querySelector<HTMLElement>('#debug-coord');
   const btnSave = root.querySelector<HTMLButtonElement>('#btn-save-test');
   const btnLoad = root.querySelector<HTMLButtonElement>('#btn-load-test');
+  const btnToggleScene = root.querySelector<HTMLButtonElement>('#btn-toggle-scene');
   const btnSettingSpeed = root.querySelector<HTMLButtonElement>('#btn-setting-speed');
   const btnSettingMute = root.querySelector<HTMLButtonElement>('#btn-setting-mute');
 
@@ -211,6 +263,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     !debugCoordEl ||
     !btnSave ||
     !btnLoad ||
+    !btnToggleScene ||
     !btnSettingSpeed ||
     !btnSettingMute
   ) {
@@ -224,10 +277,31 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   let currentSave: SaveData = createDefaultSaveData();
   let speedMultiplier: 1 | 2 = 1;
-  let resource = 250;
+  let resource = initialResource;
   let selectedCardId: string | null = null;
   let shovelActive = false;
-  let placedUnits: PlacedPreviewUnit[] = createInitialPreviewUnits(content);
+  let placedUnits: PlacedPreviewUnit[] =
+    sceneMode === 'empty' ? [] : createShowcaseDefenders(content);
+  let previewClones: ClonePreviewUnit[] =
+    sceneMode === 'empty' ? [] : createShowcaseClones(content);
+
+  const refreshDebugLine = () => {
+    const worldStr = hoverWorld
+      ? `(${Math.round(hoverWorld.x)}, ${Math.round(hoverWorld.y)})`
+      : '(--)';
+    const gridStr = hoverGrid ? `[${hoverGrid.row}, ${hoverGrid.col}]` : '[--]';
+    debugCoordEl.textContent = `DPR: ${dpr.toFixed(2)} | 逻辑坐标: ${worldStr} | 网格: ${gridStr} | 模式: ${sceneMode} | 资源: ${resource} | 守方: ${placedUnits.length} | 攻方: ${previewClones.length}`;
+  };
+
+  const applyScenePreset = (mode: PreviewSceneMode) => {
+    sceneMode = mode;
+    resource = initialResource;
+    selectedCardId = null;
+    shovelActive = false;
+    placedUnits = mode === 'empty' ? [] : createShowcaseDefenders(content);
+    previewClones = mode === 'empty' ? [] : createShowcaseClones(content);
+    refreshDebugLine();
+  };
 
   const syncSettingsUi = () => {
     btnSettingSpeed.textContent = `${currentSave.settings.defaultSpeed}x`;
@@ -272,7 +346,6 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   await refreshSaveInfo();
 
-  // Wire menu & modals
   root.querySelector('#btn-start-lawn')?.addEventListener('click', () => {
     menuOverlay.classList.add('hidden');
   });
@@ -282,29 +355,28 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   root.querySelector('#btn-open-settings')?.addEventListener('click', () => {
     modalSettings.classList.remove('hidden');
   });
-  root.querySelector('#btn-toggle-debug-menu')?.addEventListener('click', () => {
-    debugDrawer.classList.toggle('hidden');
-  });
   root.querySelector('#btn-close-debug')?.addEventListener('click', () => {
     debugDrawer.classList.add('hidden');
+  });
+
+  btnToggleScene.addEventListener('click', () => {
+    applyScenePreset(sceneMode === 'empty' ? 'showcase' : 'empty');
   });
 
   root.querySelector('#btn-resume-lawn')?.addEventListener('click', () => {
     modalPause.classList.add('hidden');
   });
   root.querySelector('#btn-reset-lawn')?.addEventListener('click', () => {
-    placedUnits = createInitialPreviewUnits(content);
-    resource = 250;
-    selectedCardId = null;
-    shovelActive = false;
+    applyScenePreset(sceneMode);
     modalPause.classList.add('hidden');
   });
   root.querySelector('#btn-pause-almanac')?.addEventListener('click', () => {
     modalPause.classList.add('hidden');
     modalAlmanac.classList.remove('hidden');
   });
-  root.querySelector('#btn-pause-debug')?.addEventListener('click', () => {
-    debugDrawer.classList.toggle('hidden');
+  root.querySelector('#btn-pause-settings')?.addEventListener('click', () => {
+    modalPause.classList.add('hidden');
+    modalSettings.classList.remove('hidden');
   });
   root.querySelector('#btn-back-title')?.addEventListener('click', () => {
     modalPause.classList.add('hidden');
@@ -361,19 +433,15 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     }
   });
 
-  // Canvas & pointer handling
   let dpr = resizeCanvasToLogicalViewport(canvas, stageWrap);
   let hoverWorld: WorldPoint | null = null;
   let hoverGrid: GridCoord | null = null;
+  refreshDebugLine();
 
   const updatePointer = (clientX: number, clientY: number) => {
     hoverWorld = clientToWorld(canvas, clientX, clientY);
     hoverGrid = hoverWorld ? worldToGrid(hoverWorld) : null;
-    const worldStr = hoverWorld
-      ? `(${Math.round(hoverWorld.x)}, ${Math.round(hoverWorld.y)})`
-      : '(--)';
-    const gridStr = hoverGrid ? `[${hoverGrid.row}, ${hoverGrid.col}]` : '[--]';
-    debugCoordEl.textContent = `DPR: ${dpr.toFixed(2)} | 逻辑坐标: ${worldStr} | 网格: ${gridStr}`;
+    refreshDebugLine();
   };
 
   canvas.addEventListener('mousemove', (ev) => {
@@ -395,7 +463,6 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     updatePointer(ev.clientX, ev.clientY);
     if (!hoverWorld) return;
 
-    // 1. Check top-right Menu & Speed buttons
     if (pointInRect(hoverWorld, HUD_LAYOUT.menuButton)) {
       modalPause.classList.remove('hidden');
       return;
@@ -405,14 +472,12 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       return;
     }
 
-    // 2. Check Shovel slot
     if (pointInRect(hoverWorld, HUD_LAYOUT.shovelSlot)) {
       shovelActive = !shovelActive;
       selectedCardId = null;
       return;
     }
 
-    // 3. Check Seed Bank card slots
     for (let i = 0; i < HUD_LAYOUT.cardSlotCount; i++) {
       const card = content.defenderCards[i];
       if (!card) continue;
@@ -427,7 +492,6 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       }
     }
 
-    // 4. Check Lawn Grid placement / shovel removal
     if (hoverGrid) {
       const { row, col } = hoverGrid;
       const existingIdx = placedUnits.findIndex(
@@ -442,6 +506,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
           }
           placedUnits.splice(existingIdx, 1);
           shovelActive = false;
+          refreshDebugLine();
         }
         return;
       }
@@ -452,6 +517,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
           resource -= card.form.cost;
           placedUnits.push({ row, col, card });
           selectedCardId = null;
+          refreshDebugLine();
         }
       }
     }
@@ -475,9 +541,10 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       selectedCardId,
       shovelActive,
       placedUnits,
+      previewClones,
       hoverWorld,
       hoverGrid,
-      waveProgress: 0.28,
+      waveProgress: sceneMode === 'empty' ? 0.05 : 0.34,
       levelName: defaultLevel?.name ?? '测试防线 01'
     });
     requestAnimationFrame(frame);

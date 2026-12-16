@@ -12,6 +12,12 @@ describe('content bundle & Zod validation', () => {
     expect(bundle.levels.length).toBeGreaterThanOrEqual(1);
     expect(bundle.ocById.has('demo_with_art')).toBe(true);
     expect(bundle.ocById.has('demo_missing_art')).toBe(true);
+    expect(bundle.ocById.has('amber_sprout')).toBe(true);
+    expect(bundle.ocById.has('clone_only_scout')).toBe(true);
+    expect(bundle.clonePrototypeById.has('clone_scout_raider')).toBe(true);
+    expect(bundle.equipmentById.get('demo_helm')?.icon).toBe(
+      './assets/equipment/demo_helm.png'
+    );
   });
 
   it('rejects duplicate OC IDs', () => {

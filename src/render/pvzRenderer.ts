@@ -1,4 +1,9 @@
-import type { ContentBundle, DefenderCardEntry } from '@/content/registry';
+import type {
+  ClonePrototypeEntry,
+  ContentBundle,
+  DefenderCardEntry
+} from '@/content/registry';
+import type { EquipmentConfig } from '@/content/schemas';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '@/core/constants';
 import { AssetImageCache } from './imageCache';
 import {
@@ -17,6 +22,13 @@ export interface PlacedPreviewUnit {
   card: DefenderCardEntry;
 }
 
+export interface ClonePreviewUnit {
+  row: number;
+  worldX: number;
+  prototypeEntry: ClonePrototypeEntry;
+  equipment?: EquipmentConfig;
+}
+
 export interface PvzRenderInput {
   timeSec: number;
   content: ContentBundle;
@@ -25,11 +37,24 @@ export interface PvzRenderInput {
   selectedCardId: string | null;
   shovelActive: boolean;
   placedUnits: readonly PlacedPreviewUnit[];
+  previewClones: readonly ClonePreviewUnit[];
   hoverWorld: WorldPoint | null;
   hoverGrid: GridCoord | null;
   waveProgress: number;
   levelName: string;
 }
+
+const ASSET_PATHS = {
+  courtyardBg: './assets/backgrounds/courtyard-ground.png',
+  woodTile: './assets/ui/wood_panel_tile.png',
+  parchmentTile: './assets/ui/parchment_tile.png',
+  sunOrb: './assets/ui/sun_orb.png',
+  shovel: './assets/ui/shovel.png',
+  laneSweeper: './assets/ui/lane_sweeper.png',
+  waveFlag: './assets/ui/wave_flag.png'
+} as const;
+
+const INK_BROWN = '#3b210b';
 
 function fillRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -57,159 +82,88 @@ function strokeRoundedRect(
   ctx.stroke();
 }
 
-function drawWoodenPlaque(
-  ctx: CanvasRenderingContext2D,
-  rect: Rect,
-  radius: number,
-  hovered = false,
-  active = false
-): void {
-  const grad = ctx.createLinearGradient(rect.x, rect.y, rect.x, rect.y + rect.h);
-  if (active) {
-    grad.addColorStop(0, '#c28840');
-    grad.addColorStop(1, '#85531f');
-  } else if (hovered) {
-    grad.addColorStop(0, '#b37a3f');
-    grad.addColorStop(1, '#78491d');
-  } else {
-    grad.addColorStop(0, '#9e6833');
-    grad.addColorStop(1, '#683f18');
-  }
-
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-  fillRoundedRect(ctx, rect.x + 2, rect.y + 4, rect.w, rect.h, radius);
-
-  ctx.fillStyle = grad;
-  fillRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
-
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = active ? '#fde047' : '#3d2108';
-  strokeRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
-
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = 'rgba(255, 224, 178, 0.28)';
-  strokeRoundedRect(
-    ctx,
-    rect.x + 3,
-    rect.y + 3,
-    rect.w - 6,
-    rect.h - 6,
-    Math.max(4, radius - 3)
-  );
-}
-
-function drawCuteOcToken(
-  ctx: CanvasRenderingContext2D,
-  card: DefenderCardEntry,
-  size: number,
-  imageCache: AssetImageCache
-): void {
-  const assetState = imageCache.get(card.oc.artwork);
-  if (assetState.status === 'loaded') {
-    ctx.drawImage(assetState.image, -size / 2, -size / 2, size, size);
-    return;
-  }
-
-  // Stylized chibi dragon/creature token when artwork is absent
-  const r = size * 0.41;
-
-  // Little horns / ears
-  ctx.fillStyle = '#fde047';
-  ctx.strokeStyle = '#3f2610';
-  ctx.lineWidth = 2.5;
-  for (const dir of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(dir * r * 0.35, -r * 0.72);
-    ctx.lineTo(dir * r * 0.78, -r * 1.15);
-    ctx.lineTo(dir * r * 0.8, -r * 0.45);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  // Main rounded body
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = card.oc.themeColor;
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#2b1a09';
-  ctx.stroke();
-
-  // Top highlight
-  ctx.beginPath();
-  ctx.ellipse(-r * 0.22, -r * 0.38, r * 0.44, r * 0.2, -0.35, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-  ctx.fill();
-
-  // Cute eyes
-  for (const dir of [-1, 1]) {
-    ctx.beginPath();
-    ctx.arc(dir * r * 0.32, -r * 0.08, r * 0.19, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(dir * r * 0.35, -r * 0.08, r * 0.1, 0, Math.PI * 2);
-    ctx.fillStyle = '#1e293b';
-    ctx.fill();
-  }
-
-  // Archetype badge pip
-  const badgeColor =
-    card.form.archetype === 'producer'
-      ? '#facc15'
-      : card.form.archetype === 'blocker'
-        ? '#94a3b8'
-        : '#38bdf8';
-  ctx.beginPath();
-  ctx.arc(0, r * 0.45, r * 0.22, 0, Math.PI * 2);
-  ctx.fillStyle = badgeColor;
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#1e293b';
-  ctx.stroke();
-}
-
-function drawShovelIcon(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  scale = 1
-): void {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-0.65);
-  ctx.scale(scale, scale);
-
-  // Wooden handle
-  ctx.fillStyle = '#b45309';
-  ctx.strokeStyle = '#291505';
-  ctx.lineWidth = 2.5;
-  fillRoundedRect(ctx, -4, -26, 8, 34, 3);
-  strokeRoundedRect(ctx, -4, -26, 8, 34, 3);
-
-  // Handle grip
-  ctx.fillStyle = '#78350f';
-  fillRoundedRect(ctx, -9, -31, 18, 7, 3);
-  strokeRoundedRect(ctx, -9, -31, 18, 7, 3);
-
-  // Metal scoop
-  ctx.beginPath();
-  ctx.moveTo(-13, 8);
-  ctx.lineTo(13, 8);
-  ctx.lineTo(10, 26);
-  ctx.quadraticCurveTo(0, 34, -10, 26);
-  ctx.closePath();
-  ctx.fillStyle = '#cbd5e1';
-  ctx.fill();
-  ctx.strokeStyle = '#334155';
-  ctx.stroke();
-
-  ctx.restore();
-}
-
 export class PvzRenderer {
   private readonly imageCache = new AssetImageCache();
+  private readonly patternCache = new Map<string, CanvasPattern | null>();
+
+  private getTiledPattern(
+    ctx: CanvasRenderingContext2D,
+    assetPath: string
+  ): CanvasPattern | null {
+    const cached = this.patternCache.get(assetPath);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const state = this.imageCache.get(assetPath);
+    if (state.status !== 'loaded') {
+      return null;
+    }
+    const pattern = ctx.createPattern(state.image, 'repeat');
+    this.patternCache.set(assetPath, pattern);
+    return pattern;
+  }
+
+  private drawWoodPlaque(
+    ctx: CanvasRenderingContext2D,
+    rect: Rect,
+    radius: number,
+    options: { hovered?: boolean; active?: boolean } = {}
+  ): void {
+    const { hovered = false, active = false } = options;
+
+    // Soft drop shadow
+    ctx.fillStyle = 'rgba(20, 12, 5, 0.34)';
+    fillRoundedRect(ctx, rect.x + 2, rect.y + 4, rect.w, rect.h, radius);
+
+    const woodPattern = this.getTiledPattern(ctx, ASSET_PATHS.woodTile);
+    if (woodPattern) {
+      ctx.fillStyle = woodPattern;
+    } else {
+      ctx.fillStyle = '#8b572a';
+    }
+    fillRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+
+    if (active) {
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+      fillRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+    } else if (hovered) {
+      ctx.fillStyle = 'rgba(255, 245, 200, 0.14)';
+      fillRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+    }
+
+    // Top inner bevel highlight & bottom inner shadow
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 228, 180, 0.34)';
+    strokeRoundedRect(
+      ctx,
+      rect.x + 3,
+      rect.y + 3,
+      rect.w - 6,
+      rect.h - 6,
+      Math.max(4, radius - 2)
+    );
+
+    // Ink outline
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = active ? '#facc15' : INK_BROWN;
+    strokeRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+  }
+
+  private drawParchmentRect(
+    ctx: CanvasRenderingContext2D,
+    rect: Rect,
+    radius: number,
+    dimmed = false
+  ): void {
+    const parchPattern = this.getTiledPattern(ctx, ASSET_PATHS.parchmentTile);
+    ctx.fillStyle = parchPattern ?? '#f3e5c0';
+    fillRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+
+    if (dimmed) {
+      ctx.fillStyle = 'rgba(34, 28, 22, 0.38)';
+      fillRoundedRect(ctx, rect.x, rect.y, rect.w, rect.h, radius);
+    }
+  }
 
   render(
     ctx: CanvasRenderingContext2D,
@@ -219,11 +173,11 @@ export class PvzRenderer {
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    this.drawBackyardScene(ctx, input.timeSec);
+    this.drawCourtyardBackground(ctx);
+    this.drawTileHighlights(ctx, input);
     this.drawLaneSweepers(ctx);
-    this.drawLawnGrid(ctx, input);
-    this.drawPreviewUnits(ctx, input);
-    this.drawRightRoadEnemyPreview(ctx, input);
+    this.drawDefendersAndGhost(ctx, input);
+    this.drawClones(ctx, input);
     this.drawSeedBankHud(ctx, input);
     this.drawTopRightButtons(ctx, input);
     this.drawWaveProgressBar(ctx, input);
@@ -232,245 +186,197 @@ export class PvzRenderer {
     ctx.restore();
   }
 
-  private drawBackyardScene(ctx: CanvasRenderingContext2D, timeSec: number): void {
-    // Sky
-    const sky = ctx.createLinearGradient(0, 0, 0, 155);
-    sky.addColorStop(0, '#5bb9f5');
-    sky.addColorStop(1, '#bce8ff');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, 155);
-
-    // Drifting clouds
-    const clouds = [
-      { baseX: 280, y: 46, r: 28, speed: 6 },
-      { baseX: 820, y: 38, r: 34, speed: 4.5 },
-      { baseX: 1220, y: 54, r: 26, speed: 5.5 }
-    ];
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-    for (const c of clouds) {
-      const cx = ((c.baseX + timeSec * c.speed) % (LOGICAL_WIDTH + 200)) - 100;
-      ctx.beginPath();
-      ctx.arc(cx, c.y, c.r, 0, Math.PI * 2);
-      ctx.arc(cx + c.r * 0.9, c.y + 4, c.r * 0.78, 0, Math.PI * 2);
-      ctx.arc(cx - c.r * 0.85, c.y + 6, c.r * 0.7, 0, Math.PI * 2);
-      ctx.fill();
+  private drawCourtyardBackground(ctx: CanvasRenderingContext2D): void {
+    const bgState = this.imageCache.get(ASSET_PATHS.courtyardBg);
+    if (bgState.status === 'loaded') {
+      ctx.drawImage(bgState.image, 0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      return;
     }
 
-    // Distant foliage ridge
-    ctx.fillStyle = '#3c8c24';
-    ctx.beginPath();
-    ctx.moveTo(0, 148);
-    for (let x = 0; x <= LOGICAL_WIDTH; x += 64) {
-      const h = 114 + Math.sin(x * 0.03) * 10;
-      ctx.arc(x + 32, h, 36, Math.PI, 0);
+    // Minimal clean fallback while image loads or if missing
+    ctx.fillStyle = '#6db340';
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  }
+
+  private drawTileHighlights(
+    ctx: CanvasRenderingContext2D,
+    input: PvzRenderInput
+  ): void {
+    if (!input.hoverGrid) return;
+    const { originX, originY, cellWidth, cellHeight } = DEFAULT_GRID_LAYOUT;
+    const { row, col } = input.hoverGrid;
+    const x = originX + col * cellWidth;
+    const y = originY + row * cellHeight;
+    const occupied = input.placedUnits.some(
+      (u) => u.row === row && u.col === col
+    );
+
+    if (input.selectedCardId && !occupied) {
+      ctx.fillStyle = 'rgba(255, 250, 190, 0.22)';
+      fillRoundedRect(ctx, x + 4, y + 4, cellWidth - 8, cellHeight - 8, 10);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.9)';
+      strokeRoundedRect(ctx, x + 4, y + 4, cellWidth - 8, cellHeight - 8, 10);
+    } else if (input.shovelActive && occupied) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+      fillRoundedRect(ctx, x + 4, y + 4, cellWidth - 8, cellHeight - 8, 10);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+      strokeRoundedRect(ctx, x + 4, y + 4, cellWidth - 8, cellHeight - 8, 10);
+    } else if (input.selectedCardId && occupied) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+      fillRoundedRect(ctx, x + 4, y + 4, cellWidth - 8, cellHeight - 8, 10);
     }
-    ctx.lineTo(LOGICAL_WIDTH, 155);
-    ctx.lineTo(0, 155);
-    ctx.closePath();
-    ctx.fill();
-
-    // Classic wooden picket fence behind the lawn
-    ctx.fillStyle = '#b98249';
-    ctx.strokeStyle = '#5c3816';
-    ctx.lineWidth = 2;
-    ctx.fillRect(0, 128, LOGICAL_WIDTH, 8);
-    ctx.strokeRect(0, 128, LOGICAL_WIDTH, 8);
-    for (let x = 220; x < 1340; x += 38) {
-      ctx.beginPath();
-      ctx.moveTo(x, 148);
-      ctx.lineTo(x, 114);
-      ctx.lineTo(x + 12, 102);
-      ctx.lineTo(x + 24, 114);
-      ctx.lineTo(x + 24, 148);
-      ctx.closePath();
-      ctx.fillStyle = '#d49d62';
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Main ground base
-    const ground = ctx.createLinearGradient(0, 146, 0, LOGICAL_HEIGHT);
-    ground.addColorStop(0, '#449828');
-    ground.addColorStop(1, '#31761b');
-    ctx.fillStyle = ground;
-    ctx.fillRect(0, 146, LOGICAL_WIDTH, LOGICAL_HEIGHT - 146);
-
-    // Left stone porch / house defense strip
-    const porchGrad = ctx.createLinearGradient(0, 0, 240, 0);
-    porchGrad.addColorStop(0, '#8d8373');
-    porchGrad.addColorStop(0.82, '#b8ae9c');
-    porchGrad.addColorStop(1, '#87673f');
-    ctx.fillStyle = porchGrad;
-    ctx.fillRect(0, 146, 242, LOGICAL_HEIGHT - 146);
-
-    // Stone paving lines on porch
-    ctx.strokeStyle = 'rgba(71, 61, 48, 0.28)';
-    ctx.lineWidth = 2;
-    for (let y = 160; y < LOGICAL_HEIGHT; y += 66) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(234, y);
-      ctx.stroke();
-    }
-    for (let x = 60; x < 220; x += 68) {
-      ctx.beginPath();
-      ctx.moveTo(x, 146);
-      ctx.lineTo(x, LOGICAL_HEIGHT);
-      ctx.stroke();
-    }
-
-    // Right approach road (dirt path for incoming clones)
-    const roadGrad = ctx.createLinearGradient(1312, 0, LOGICAL_WIDTH, 0);
-    roadGrad.addColorStop(0, '#7c653e');
-    roadGrad.addColorStop(0.18, '#a08456');
-    roadGrad.addColorStop(1, '#846b42');
-    ctx.fillStyle = roadGrad;
-    ctx.fillRect(1312, 152, LOGICAL_WIDTH - 1312, 676);
-
-    // Subtle pebbles on approach road
-    ctx.fillStyle = 'rgba(72, 54, 28, 0.25)';
-    for (let i = 0; i < 16; i++) {
-      const px = 1345 + ((i * 53) % 220);
-      const py = 185 + ((i * 97) % 610);
-      ctx.beginPath();
-      ctx.ellipse(px, py, 9 + (i % 4) * 3, 5, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Dirt frame around lawn
-    ctx.fillStyle = '#75562f';
-    fillRoundedRect(ctx, 238, 150, 1084, 680, 14);
   }
 
   private drawLaneSweepers(ctx: CanvasRenderingContext2D): void {
     const { originY, cellHeight, rows } = DEFAULT_GRID_LAYOUT;
-    for (let r = 0; r < rows; r++) {
-      const cy = originY + r * cellHeight + cellHeight * 0.56;
-      const cx = 178;
+    const sweeperState = this.imageCache.get(ASSET_PATHS.laneSweeper);
 
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    for (let r = 0; r < rows; r++) {
+      const footY = originY + r * cellHeight + cellHeight * 0.86;
+      const cx = 176;
+
+      // Ground contact shadow aligned under wheels
+      ctx.fillStyle = 'rgba(22, 18, 10, 0.28)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 28, 34, 11, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, footY - 2, 38, 11, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Cart body (Northfield wooden/brass guardian mower)
-      ctx.fillStyle = '#dc2626';
-      ctx.strokeStyle = '#450a0a';
-      ctx.lineWidth = 3;
-      fillRoundedRect(ctx, cx - 28, cy - 16, 52, 34, 10);
-      strokeRoundedRect(ctx, cx - 28, cy - 16, 52, 34, 10);
-
-      // Handle
-      ctx.beginPath();
-      ctx.moveTo(cx - 24, cy - 8);
-      ctx.lineTo(cx - 42, cy - 30);
-      ctx.lineTo(cx - 32, cy - 34);
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.stroke();
-
-      // Wheels
-      for (const wx of [cx - 16, cx + 16]) {
-        ctx.beginPath();
-        ctx.arc(wx, cy + 20, 10, 0, Math.PI * 2);
-        ctx.fillStyle = '#334155';
-        ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#0f172a';
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(wx, cy + 20, 4, 0, Math.PI * 2);
-        ctx.fillStyle = '#facc15';
-        ctx.fill();
+      if (sweeperState.status === 'loaded') {
+        const size = 94;
+        ctx.drawImage(
+          sweeperState.image,
+          cx - size / 2,
+          footY - size + 6,
+          size,
+          size
+        );
+      } else {
+        ctx.fillStyle = '#9e6833';
+        ctx.strokeStyle = INK_BROWN;
+        ctx.lineWidth = 3;
+        fillRoundedRect(ctx, cx - 28, footY - 46, 56, 36, 8);
+        strokeRoundedRect(ctx, cx - 28, footY - 46, 56, 36, 8);
       }
     }
   }
 
-  private drawLawnGrid(
+  private drawOcSpriteOrFallback(
     ctx: CanvasRenderingContext2D,
-    input: PvzRenderInput
+    options: {
+      artworkPath: string;
+      displayName: string;
+      themeColor: string;
+      cx: number;
+      footY: number;
+      size: number;
+      timeSec: number;
+      phaseOffset: number;
+      flipHorizontal?: boolean;
+      alpha?: number;
+      hpRatio?: number;
+    }
   ): void {
-    const { originX, originY, cellWidth, cellHeight, rows, cols } =
-      DEFAULT_GRID_LAYOUT;
+    const {
+      artworkPath,
+      displayName,
+      themeColor,
+      cx,
+      footY,
+      size,
+      timeSec,
+      phaseOffset,
+      flipHorizontal = false,
+      alpha = 1,
+      hpRatio = 1
+    } = options;
 
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const x = originX + c * cellWidth;
-        const y = originY + r * cellHeight;
-        const isLight = (r + c) % 2 === 0;
+    const assetState = this.imageCache.get(artworkPath);
+    const breath = Math.sin(timeSec * 3.2 + phaseOffset) * 0.035;
 
-        ctx.fillStyle = isLight ? '#65c43f' : '#4fa82c';
-        ctx.fillRect(x, y, cellWidth, cellHeight);
+    // Ground contact shadow anchored under feet
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(20, 28, 14, 0.30)';
+    ctx.beginPath();
+    ctx.ellipse(cx, footY, size * 0.33, size * 0.1, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-        // Subtle inner grass highlights
-        ctx.fillStyle = isLight
-          ? 'rgba(255, 255, 255, 0.08)'
-          : 'rgba(0, 0, 0, 0.05)';
-        ctx.fillRect(x + 6, y + 6, cellWidth - 12, 10);
+    ctx.translate(cx, footY);
+    ctx.scale((flipHorizontal ? -1 : 1) * (1 - breath * 0.5), 1 + breath);
 
-        const isHovered =
-          input.hoverGrid &&
-          input.hoverGrid.row === r &&
-          input.hoverGrid.col === c;
+    if (assetState.status === 'loaded') {
+      // Loaded artwork: feet sit on (0, 0); permanent name badge stays hidden
+      ctx.drawImage(assetState.image, -size / 2, -size + 6, size, size);
+      ctx.restore();
+      return;
+    }
 
-        if (isHovered && input.selectedCardId) {
-          ctx.fillStyle = 'rgba(254, 240, 138, 0.25)';
-          ctx.fillRect(x, y, cellWidth, cellHeight);
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = 3;
-          ctx.strokeRect(x + 2, y + 2, cellWidth - 4, cellHeight - 4);
-        } else if (isHovered && input.shovelActive) {
-          const occupied = input.placedUnits.some(
-            (u) => u.row === r && u.col === c
-          );
-          if (occupied) {
-            ctx.fillStyle = 'rgba(239, 68, 68, 0.28)';
-            ctx.fillRect(x, y, cellWidth, cellHeight);
-            ctx.strokeStyle = '#f87171';
-            ctx.lineWidth = 3;
-            ctx.strokeRect(x + 2, y + 2, cellWidth - 4, cellHeight - 4);
-          }
-        }
-      }
+    // Missing artwork fallback: compact badge with name + HP bar
+    const cardW = size * 0.74;
+    const cardH = size * 0.76;
+    ctx.fillStyle = themeColor;
+    fillRoundedRect(ctx, -cardW / 2, -cardH - 4, cardW, cardH, 14);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK_BROWN;
+    strokeRoundedRect(ctx, -cardW / 2, -cardH - 4, cardW, cardH, 14);
+
+    ctx.fillStyle = '#fffbeb';
+    ctx.font = 'bold 26px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(displayName.slice(0, 1), 0, -cardH * 0.55);
+    ctx.restore();
+
+    // Missing-art permanent name & HP bar
+    if (alpha >= 0.9) {
+      const barW = 84;
+      const barY = footY - size * 0.94;
+      ctx.fillStyle = 'rgba(30, 20, 10, 0.82)';
+      fillRoundedRect(ctx, cx - barW / 2, barY - 22, barW, 18, 5);
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(displayName.slice(0, 7), cx, barY - 13);
+
+      ctx.fillStyle = 'rgba(20, 16, 12, 0.85)';
+      fillRoundedRect(ctx, cx - barW / 2, barY, barW, 8, 4);
+      ctx.fillStyle = '#4ade80';
+      fillRoundedRect(
+        ctx,
+        cx - barW / 2 + 1,
+        barY + 1,
+        Math.max(4, (barW - 2) * hpRatio),
+        6,
+        3
+      );
     }
   }
 
-  private drawPreviewUnits(
+  private drawDefendersAndGhost(
     ctx: CanvasRenderingContext2D,
     input: PvzRenderInput
   ): void {
     const { originX, originY, cellWidth, cellHeight } = DEFAULT_GRID_LAYOUT;
 
-    for (const unit of input.placedUnits) {
+    const sorted = [...input.placedUnits].sort((a, b) => a.row - b.row);
+    for (const unit of sorted) {
       const cx = originX + unit.col * cellWidth + cellWidth / 2;
-      const cy = originY + unit.row * cellHeight + cellHeight * 0.56;
-      const breath = Math.sin(input.timeSec * 3.4 + unit.col + unit.row) * 0.045;
-
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-      ctx.beginPath();
-      ctx.ellipse(cx, cy + 38, 34, 11, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.save();
-      ctx.translate(cx, cy + 36);
-      ctx.scale(1 - breath * 0.55, 1 + breath);
-      ctx.translate(0, -36);
-      drawCuteOcToken(ctx, unit.card, 84, this.imageCache);
-      ctx.restore();
-
-      // Compact wooden name tag under unit
-      ctx.fillStyle = 'rgba(43, 26, 9, 0.78)';
-      fillRoundedRect(ctx, cx - 44, cy + 44, 88, 19, 6);
-      ctx.fillStyle = '#fef3c7';
-      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(unit.card.oc.name.slice(0, 7), cx, cy + 54);
+      const footY = originY + unit.row * cellHeight + cellHeight * 0.86;
+      this.drawOcSpriteOrFallback(ctx, {
+        artworkPath: unit.card.oc.artwork,
+        displayName: unit.card.oc.name,
+        themeColor: unit.card.oc.themeColor,
+        cx,
+        footY,
+        size: 112,
+        timeSec: input.timeSec,
+        phaseOffset: unit.row * 0.9 + unit.col * 0.5
+      });
     }
 
-    // Hover placement ghost (classic PvZ semi-transparent preview)
     if (input.selectedCardId && input.hoverGrid) {
       const { row, col } = input.hoverGrid;
       const occupied = input.placedUnits.some(
@@ -481,106 +387,141 @@ export class PvzRenderer {
       );
       if (!occupied && selectedCard) {
         const cx = originX + col * cellWidth + cellWidth / 2;
-        const cy = originY + row * cellHeight + cellHeight * 0.56;
-        ctx.save();
-        ctx.globalAlpha = 0.52;
-        ctx.translate(cx, cy);
-        drawCuteOcToken(ctx, selectedCard, 84, this.imageCache);
-        ctx.restore();
+        const footY = originY + row * cellHeight + cellHeight * 0.86;
+        this.drawOcSpriteOrFallback(ctx, {
+          artworkPath: selectedCard.oc.artwork,
+          displayName: selectedCard.oc.name,
+          themeColor: selectedCard.oc.themeColor,
+          cx,
+          footY,
+          size: 112,
+          timeSec: input.timeSec,
+          phaseOffset: 0,
+          alpha: 0.55
+        });
       }
     }
   }
 
-  private drawRightRoadEnemyPreview(
+  private drawClones(
     ctx: CanvasRenderingContext2D,
     input: PvzRenderInput
   ): void {
-    const protoEntry = Array.from(input.content.clonePrototypeById.values())[0];
-    if (!protoEntry) return;
-
     const { originY, cellHeight } = DEFAULT_GRID_LAYOUT;
-    const cx = 1438;
-    const cy = originY + 2 * cellHeight + cellHeight * 0.54;
-    const wobble = Math.sin(input.timeSec * 3.0) * 0.06;
-    const bob = Math.abs(Math.sin(input.timeSec * 3.0)) * 5;
+    const sorted = [...input.previewClones].sort((a, b) => a.row - b.row);
 
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 40, 32, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
+    for (const clone of sorted) {
+      const { prototype, oc } = clone.prototypeEntry;
+      const artworkPath = prototype.artwork ?? oc.artwork;
+      const flipHorizontal = !prototype.artwork;
+      const footY = originY + clone.row * cellHeight + cellHeight * 0.86;
+      const size = 110;
+      const bob = Math.abs(Math.sin(input.timeSec * 3.1 + clone.row)) * 3;
 
-    ctx.save();
-    ctx.translate(cx, cy - bob);
-    ctx.rotate(wobble);
+      this.drawOcSpriteOrFallback(ctx, {
+        artworkPath,
+        displayName: prototype.displayName,
+        themeColor: oc.themeColor,
+        cx: clone.worldX,
+        footY: footY - bob,
+        size,
+        timeSec: input.timeSec,
+        phaseOffset: clone.row * 1.3,
+        flipHorizontal
+      });
 
-    const card = input.content.defenderCards.find(
-      (c) => c.oc.id === protoEntry.oc.id
-    );
-    if (card) {
-      drawCuteOcToken(ctx, card, 82, this.imageCache);
+      if (clone.equipment) {
+        const eqState = clone.equipment.icon
+          ? this.imageCache.get(clone.equipment.icon)
+          : null;
+        if (eqState && eqState.status === 'loaded') {
+          const helmW = 48;
+          const helmH = 48;
+          ctx.drawImage(
+            eqState.image,
+            clone.worldX - helmW / 2 + 2,
+            footY - bob - size * 1.12,
+            helmW,
+            helmH
+          );
+        } else {
+          ctx.fillStyle = clone.equipment.overlayColor;
+          ctx.strokeStyle = INK_BROWN;
+          ctx.lineWidth = 2.5;
+          fillRoundedRect(
+            ctx,
+            clone.worldX - 20,
+            footY - bob - size * 0.92,
+            40,
+            24,
+            6
+          );
+          strokeRoundedRect(
+            ctx,
+            clone.worldX - 20,
+            footY - bob - size * 0.92,
+            40,
+            24,
+            6
+          );
+        }
+      }
     }
-
-    // Sample equipment helmet overlay preview
-    const eq = Array.from(input.content.equipmentById.values())[0];
-    if (eq) {
-      ctx.fillStyle = eq.overlayColor;
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(-26, -24);
-      ctx.lineTo(-18, -56);
-      ctx.lineTo(18, -56);
-      ctx.lineTo(26, -24);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    ctx.restore();
-
-    ctx.fillStyle = 'rgba(69, 10, 10, 0.82)';
-    fillRoundedRect(ctx, cx - 54, cy + 44, 108, 20, 6);
-    ctx.fillStyle = '#fee2e2';
-    ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(protoEntry.prototype.displayName.slice(0, 9), cx, cy + 54);
   }
 
   private drawSeedBankHud(
     ctx: CanvasRenderingContext2D,
     input: PvzRenderInput
   ): void {
-    drawWoodenPlaque(ctx, HUD_LAYOUT.seedBank, 14, false, false);
+    this.drawWoodPlaque(ctx, HUD_LAYOUT.seedBank, 12);
 
-    // Sun / Energy counter slot
+    // Sun / Energy counter well
     const sunRect = HUD_LAYOUT.sunCounter;
-    ctx.fillStyle = '#4e2b0d';
-    fillRoundedRect(ctx, sunRect.x, sunRect.y, sunRect.w, sunRect.h, 10);
+    ctx.fillStyle = 'rgba(44, 24, 9, 0.62)';
+    fillRoundedRect(ctx, sunRect.x, sunRect.y, sunRect.w, sunRect.h, 8);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(30, 15, 4, 0.75)';
+    strokeRoundedRect(ctx, sunRect.x, sunRect.y, sunRect.w, sunRect.h, 8);
 
-    // Glowing orb icon
-    const orbX = sunRect.x + sunRect.w / 2;
-    const orbY = sunRect.y + 34;
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.arc(orbX, orbY, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#ca8a04';
-    ctx.stroke();
-    ctx.fillStyle = '#fef9c3';
-    ctx.beginPath();
-    ctx.arc(orbX - 6, orbY - 6, 7, 0, Math.PI * 2);
-    ctx.fill();
+    const orbCenterX = sunRect.x + sunRect.w / 2;
+    const orbCenterY = sunRect.y + 34;
+    const sunState = this.imageCache.get(ASSET_PATHS.sunOrb);
+    if (sunState.status === 'loaded') {
+      const s = 60;
+      ctx.drawImage(sunState.image, orbCenterX - s / 2, orbCenterY - s / 2, s, s);
+    } else {
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(orbCenterX, orbCenterY, 22, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Cream number box
-    ctx.fillStyle = '#fef6d8';
-    fillRoundedRect(ctx, sunRect.x + 8, sunRect.y + 64, sunRect.w - 16, 26, 6);
+    // Parchment numeric counter box
+    this.drawParchmentRect(
+      ctx,
+      {
+        x: sunRect.x + 8,
+        y: sunRect.y + 64,
+        w: sunRect.w - 16,
+        h: 26
+      },
+      5
+    );
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = INK_BROWN;
+    strokeRoundedRect(
+      ctx,
+      sunRect.x + 8,
+      sunRect.y + 64,
+      sunRect.w - 16,
+      26,
+      5
+    );
     ctx.fillStyle = '#291707';
     ctx.font = '900 20px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(input.resource), orbX, sunRect.y + 78);
+    ctx.fillText(String(input.resource), orbCenterX, sunRect.y + 78);
 
     // 8 Seed Packet Slots
     for (let i = 0; i < HUD_LAYOUT.cardSlotCount; i++) {
@@ -588,81 +529,156 @@ export class PvzRenderer {
       const card = input.content.defenderCards[i];
 
       if (!card) {
-        ctx.fillStyle = 'rgba(42, 22, 7, 0.55)';
-        fillRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, 8);
-        ctx.strokeStyle = 'rgba(30, 15, 4, 0.65)';
-        ctx.lineWidth = 2;
-        strokeRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, 8);
+        // Quiet recessed empty wood slot
+        ctx.fillStyle = 'rgba(46, 25, 10, 0.36)';
+        fillRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, 7);
+        ctx.strokeStyle = 'rgba(30, 15, 4, 0.42)';
+        ctx.lineWidth = 1.5;
+        strokeRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, 7);
         continue;
       }
 
       const isSelected = input.selectedCardId === card.cardId;
       const isHovered =
         input.hoverWorld !== null && pointInRect(input.hoverWorld, slot);
-      const yOffset = isSelected ? -4 : isHovered ? -2 : 0;
       const canAfford = input.resource >= card.form.cost;
+      const yOffset = isSelected ? -5 : isHovered && canAfford ? -2 : 0;
 
-      // Card base
-      ctx.fillStyle = canAfford ? '#fef7dc' : '#b8b2a2';
-      fillRoundedRect(ctx, slot.x, slot.y + yOffset, slot.w, slot.h, 8);
+      const cardRect: Rect = {
+        x: slot.x,
+        y: slot.y + yOffset,
+        w: slot.w,
+        h: slot.h
+      };
 
-      // Inner artwork backdrop
-      ctx.fillStyle = canAfford ? '#d9f2c7' : '#9ca3af';
+      if (isSelected) {
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.45)';
+        fillRoundedRect(
+          ctx,
+          cardRect.x - 4,
+          cardRect.y - 4,
+          cardRect.w + 8,
+          cardRect.h + 8,
+          10
+        );
+      }
+
+      this.drawParchmentRect(ctx, cardRect, 7, !canAfford);
+
+      // Soft meadow inset behind portrait
+      ctx.fillStyle = canAfford
+        ? 'rgba(134, 194, 96, 0.38)'
+        : 'rgba(100, 110, 96, 0.30)';
       fillRoundedRect(
         ctx,
-        slot.x + 5,
-        slot.y + yOffset + 6,
-        slot.w - 10,
-        slot.h - 32,
-        6
+        cardRect.x + 5,
+        cardRect.y + 6,
+        cardRect.w - 10,
+        cardRect.h - 32,
+        5
       );
 
-      // Miniature OC token
+      // Portrait thumbnail or simple fallback emblem
+      const artState = this.imageCache.get(card.oc.artwork);
       ctx.save();
-      ctx.translate(slot.x + slot.w / 2, slot.y + yOffset + 39);
-      if (!canAfford) ctx.globalAlpha = 0.65;
-      drawCuteOcToken(ctx, card, 52, this.imageCache);
+      if (!canAfford) ctx.globalAlpha = 0.55;
+      if (artState.status === 'loaded') {
+        const iconSize = 56;
+        ctx.drawImage(
+          artState.image,
+          cardRect.x + (cardRect.w - iconSize) / 2,
+          cardRect.y + 8,
+          iconSize,
+          iconSize
+        );
+      } else {
+        ctx.fillStyle = card.oc.themeColor;
+        ctx.beginPath();
+        ctx.arc(
+          cardRect.x + cardRect.w / 2,
+          cardRect.y + 36,
+          20,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = INK_BROWN;
+        ctx.stroke();
+        ctx.fillStyle = '#fffbeb';
+        ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          card.oc.name.slice(0, 1),
+          cardRect.x + cardRect.w / 2,
+          cardRect.y + 37
+        );
+      }
       ctx.restore();
 
-      // Cost footer strip
-      ctx.fillStyle = '#fffbeb';
+      // Cost strip
+      ctx.fillStyle = canAfford ? '#fffbeb' : '#cbd5e1';
       fillRoundedRect(
         ctx,
-        slot.x + 6,
-        slot.y + yOffset + slot.h - 24,
-        slot.w - 12,
+        cardRect.x + 6,
+        cardRect.y + cardRect.h - 24,
+        cardRect.w - 12,
         18,
         4
       );
-      ctx.fillStyle = canAfford ? '#1c1917' : '#7f1d1d';
+      ctx.fillStyle = canAfford ? '#291707' : '#991b1b';
       ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
         String(card.form.cost),
-        slot.x + slot.w / 2,
-        slot.y + yOffset + slot.h - 14
+        cardRect.x + cardRect.w / 2,
+        cardRect.y + cardRect.h - 14
       );
 
-      // Card border
-      ctx.lineWidth = isSelected ? 4 : 2.5;
-      ctx.strokeStyle = isSelected ? '#4ade80' : '#4a2b10';
-      strokeRoundedRect(ctx, slot.x, slot.y + yOffset, slot.w, slot.h, 8);
+      ctx.lineWidth = isSelected ? 3.5 : isHovered && canAfford ? 3 : 2.5;
+      ctx.strokeStyle = isSelected
+        ? '#facc15'
+        : isHovered && canAfford
+          ? '#65a30d'
+          : INK_BROWN;
+      strokeRoundedRect(
+        ctx,
+        cardRect.x,
+        cardRect.y,
+        cardRect.w,
+        cardRect.h,
+        7
+      );
     }
 
     // Shovel Slot
     const sh = HUD_LAYOUT.shovelSlot;
     const shovelHovered =
       input.hoverWorld !== null && pointInRect(input.hoverWorld, sh);
-    drawWoodenPlaque(ctx, sh, 12, shovelHovered, input.shovelActive);
+    this.drawWoodPlaque(ctx, sh, 12, {
+      hovered: shovelHovered,
+      active: input.shovelActive
+    });
 
-    ctx.fillStyle = 'rgba(32, 17, 6, 0.72)';
+    ctx.fillStyle = 'rgba(40, 22, 8, 0.66)';
     ctx.beginPath();
     ctx.arc(sh.x + sh.w / 2, sh.y + sh.h / 2, 34, 0, Math.PI * 2);
     ctx.fill();
 
     if (!input.shovelActive) {
-      drawShovelIcon(ctx, sh.x + sh.w / 2, sh.y + sh.h / 2, 1.0);
+      const shState = this.imageCache.get(ASSET_PATHS.shovel);
+      if (shState.status === 'loaded') {
+        const s = 68;
+        ctx.drawImage(
+          shState.image,
+          sh.x + (sh.w - s) / 2,
+          sh.y + (sh.h - s) / 2,
+          s,
+          s
+        );
+      }
     }
   }
 
@@ -673,13 +689,10 @@ export class PvzRenderer {
     const speedHovered =
       input.hoverWorld !== null &&
       pointInRect(input.hoverWorld, HUD_LAYOUT.speedButton);
-    drawWoodenPlaque(
-      ctx,
-      HUD_LAYOUT.speedButton,
-      10,
-      speedHovered,
-      input.speedMultiplier === 2
-    );
+    this.drawWoodPlaque(ctx, HUD_LAYOUT.speedButton, 10, {
+      hovered: speedHovered,
+      active: input.speedMultiplier === 2
+    });
     ctx.fillStyle = '#fef3c7';
     ctx.font = 'bold 18px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
@@ -693,7 +706,9 @@ export class PvzRenderer {
     const menuHovered =
       input.hoverWorld !== null &&
       pointInRect(input.hoverWorld, HUD_LAYOUT.menuButton);
-    drawWoodenPlaque(ctx, HUD_LAYOUT.menuButton, 10, menuHovered, false);
+    this.drawWoodPlaque(ctx, HUD_LAYOUT.menuButton, 10, {
+      hovered: menuHovered
+    });
     ctx.fillStyle = '#fef3c7';
     ctx.fillText(
       '菜单',
@@ -707,46 +722,48 @@ export class PvzRenderer {
     input: PvzRenderInput
   ): void {
     const barX = 1236;
-    const barY = 846;
+    const barY = 848;
     const barW = 336;
     const barH = 30;
 
-    // Outer frame
-    ctx.fillStyle = '#3b2410';
-    fillRoundedRect(ctx, barX - 4, barY - 4, barW + 8, barH + 8, 12);
-    ctx.fillStyle = '#1f2937';
-    fillRoundedRect(ctx, barX, barY, barW, barH, 8);
+    this.drawWoodPlaque(
+      ctx,
+      { x: barX - 6, y: barY - 5, w: barW + 12, h: barH + 10 },
+      11
+    );
 
-    // Fill from right to left like classic PvZ
+    ctx.fillStyle = '#241a10';
+    fillRoundedRect(ctx, barX, barY, barW, barH, 7);
+
     const clamped = Math.max(0.05, Math.min(1, input.waveProgress));
     const fillW = Math.round(barW * clamped);
-    ctx.fillStyle = '#65c938';
-    fillRoundedRect(ctx, barX + barW - fillW, barY + 3, fillW, barH - 6, 6);
+    ctx.fillStyle = '#6cc63d';
+    fillRoundedRect(ctx, barX + barW - fillW, barY + 3, fillW, barH - 6, 5);
 
-    // Flag markers
+    const flagState = this.imageCache.get(ASSET_PATHS.waveFlag);
     for (const ratio of [0.5, 0.92]) {
       const fx = barX + barW * (1 - ratio);
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(fx, barY + 6);
-      ctx.lineTo(fx, barY - 14);
-      ctx.stroke();
-
-      ctx.fillStyle = '#ef4444';
-      ctx.beginPath();
-      ctx.moveTo(fx, barY - 14);
-      ctx.lineTo(fx + 14, barY - 9);
-      ctx.lineTo(fx, barY - 4);
-      ctx.closePath();
-      ctx.fill();
+      if (flagState.status === 'loaded') {
+        ctx.drawImage(flagState.image, fx - 8, barY - 28, 26, 26);
+      } else {
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(fx, barY - 14, 10, 10);
+      }
     }
 
+    // Subtle dark pill behind level name so text reads cleanly on bushes
+    ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
+    const textW = ctx.measureText(input.levelName).width + 20;
+    ctx.fillStyle = 'rgba(40, 24, 10, 0.78)';
+    fillRoundedRect(ctx, barX - textW - 12, barY + 1, textW, barH - 2, 8);
+    ctx.strokeStyle = INK_BROWN;
+    ctx.lineWidth = 2;
+    strokeRoundedRect(ctx, barX - textW - 12, barY + 1, textW, barH - 2, 8);
+
     ctx.fillStyle = '#fef3c7';
-    ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'right';
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(input.levelName, barX - 16, barY + barH / 2);
+    ctx.fillText(input.levelName, barX - 12 - textW / 2, barY + barH / 2);
   }
 
   private drawHeldCursorItem(
@@ -755,14 +772,36 @@ export class PvzRenderer {
   ): void {
     if (!input.hoverWorld) return;
     if (input.shovelActive) {
-      drawShovelIcon(ctx, input.hoverWorld.x + 8, input.hoverWorld.y - 8, 1.05);
+      const shState = this.imageCache.get(ASSET_PATHS.shovel);
+      if (shState.status === 'loaded') {
+        ctx.drawImage(
+          shState.image,
+          input.hoverWorld.x - 16,
+          input.hoverWorld.y - 44,
+          64,
+          64
+        );
+      }
     } else if (input.selectedCardId) {
       const card = input.content.defenderCardById.get(input.selectedCardId);
       if (card) {
+        const artState = this.imageCache.get(card.oc.artwork);
         ctx.save();
-        ctx.translate(input.hoverWorld.x, input.hoverWorld.y);
         ctx.globalAlpha = 0.85;
-        drawCuteOcToken(ctx, card, 64, this.imageCache);
+        if (artState.status === 'loaded') {
+          ctx.drawImage(
+            artState.image,
+            input.hoverWorld.x - 36,
+            input.hoverWorld.y - 36,
+            72,
+            72
+          );
+        } else {
+          ctx.fillStyle = card.oc.themeColor;
+          ctx.beginPath();
+          ctx.arc(input.hoverWorld.x, input.hoverWorld.y, 26, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
     }

@@ -1,0 +1,22 @@
+{
+  "id": "amber_sprout",
+  "name": "琥珀小龙",
+  "author": "群友示例",
+  "description": "怀抱晴光晶芽的温暖小龙，负责在防线后方源源不断地凝聚北地日光能量。",
+  "artwork": "./assets/ocs/amber_producer.png",
+  "themeColor": "#f59e0b",
+  "defenderForms": [
+    {
+      "formId": "base",
+      "formName": "晴光聚能",
+      "archetype": "producer",
+      "cost": 50,
+      "cooldownSec": 5,
+      "maxHp": 250,
+      "params": {
+        "produceAmount": 25,
+        "produceIntervalSec": 8
+      }
+    }
+  ]
+}

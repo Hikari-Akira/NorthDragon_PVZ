@@ -1,9 +1,10 @@
 {
   "id": "demo_helm",
-  "name": "测试纸板头盔",
+  "name": "铁皮水桶盔",
   "armorHp": 160,
   "speedMultiplier": 0.9,
   "attackMultiplier": 1.0,
   "overlayColor": "#94a3b8",
+  "icon": "./assets/equipment/demo_helm.png",
   "breakRewardResource": 15
 }
