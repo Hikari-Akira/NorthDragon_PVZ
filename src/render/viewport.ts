@@ -124,3 +124,27 @@ export function worldToGrid(
   }
   return { row, col };
 }
+
+export type CardHoverPreviewMode =
+  | 'none'
+  | 'grid-ghost'
+  | 'grid-blocked'
+  | 'cursor-held';
+
+export function resolveCardPreviewMode(options: {
+  selectedCardId: string | null;
+  shovelActive: boolean;
+  hoverWorld: WorldPoint | null;
+  hoverGrid: GridCoord | null;
+  isOccupied: boolean;
+}): CardHoverPreviewMode {
+  const { selectedCardId, shovelActive, hoverWorld, hoverGrid, isOccupied } =
+    options;
+  if (shovelActive || !selectedCardId || !hoverWorld) {
+    return 'none';
+  }
+  if (hoverGrid) {
+    return isOccupied ? 'grid-blocked' : 'grid-ghost';
+  }
+  return 'cursor-held';
+}

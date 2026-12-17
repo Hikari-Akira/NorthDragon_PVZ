@@ -1,5 +1,10 @@
 import { loadBundledContent, type ContentBundle } from '@/content/registry';
 import {
+  clickCellInPreview,
+  selectCardInPreview,
+  type PreviewSessionState
+} from '@/app/previewState';
+import {
   PvzRenderer,
   type ClonePreviewUnit,
   type PlacedPreviewUnit
@@ -10,6 +15,7 @@ import {
   getCardSlotRect,
   pointInRect,
   resizeCanvasToLogicalViewport,
+  resolveCardPreviewMode,
   worldToGrid,
   type GridCoord,
   type WorldPoint
@@ -215,6 +221,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         <div id="debug-coord">逻辑坐标: (--) | 网格: [--] | 预览模式: ${sceneMode}</div>
         <div class="debug-drawer-actions">
           <button id="btn-toggle-scene" type="button">切换预览: 空场 / 同屏</button>
+          <button id="btn-toggle-grid" type="button">网格叠线: 关</button>
           <button id="btn-save-test" type="button">写入测试存档</button>
           <button id="btn-load-test" type="button">读取存档验证</button>
           <button id="btn-close-debug" type="button">隐藏 (F3)</button>
@@ -247,6 +254,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   const btnSave = root.querySelector<HTMLButtonElement>('#btn-save-test');
   const btnLoad = root.querySelector<HTMLButtonElement>('#btn-load-test');
   const btnToggleScene = root.querySelector<HTMLButtonElement>('#btn-toggle-scene');
+  const btnToggleGrid = root.querySelector<HTMLButtonElement>('#btn-toggle-grid');
   const btnSettingSpeed = root.querySelector<HTMLButtonElement>('#btn-setting-speed');
   const btnSettingMute = root.querySelector<HTMLButtonElement>('#btn-setting-mute');
 
@@ -264,6 +272,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     !btnSave ||
     !btnLoad ||
     !btnToggleScene ||
+    !btnToggleGrid ||
     !btnSettingSpeed ||
     !btnSettingMute
   ) {
@@ -277,28 +286,52 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   let currentSave: SaveData = createDefaultSaveData();
   let speedMultiplier: 1 | 2 = 1;
-  let resource = initialResource;
-  let selectedCardId: string | null = null;
-  let shovelActive = false;
-  let placedUnits: PlacedPreviewUnit[] =
-    sceneMode === 'empty' ? [] : createShowcaseDefenders(content);
+  let showDebugGrid = false;
+  let insufficientFlashUntilMs = 0;
+  let session: PreviewSessionState = {
+    resource: initialResource,
+    selectedCardId: null,
+    shovelActive: false,
+    placedUnits: sceneMode === 'empty' ? [] : createShowcaseDefenders(content),
+    insufficientCardId: null
+  };
   let previewClones: ClonePreviewUnit[] =
     sceneMode === 'empty' ? [] : createShowcaseClones(content);
+
+  const getCurrentPreviewMode = () => {
+    const isOccupied = hoverGrid
+      ? session.placedUnits.some(
+          (u) => u.row === hoverGrid?.row && u.col === hoverGrid?.col
+        )
+      : false;
+    return resolveCardPreviewMode({
+      selectedCardId: session.selectedCardId,
+      shovelActive: session.shovelActive,
+      hoverWorld,
+      hoverGrid,
+      isOccupied
+    });
+  };
 
   const refreshDebugLine = () => {
     const worldStr = hoverWorld
       ? `(${Math.round(hoverWorld.x)}, ${Math.round(hoverWorld.y)})`
       : '(--)';
     const gridStr = hoverGrid ? `[${hoverGrid.row}, ${hoverGrid.col}]` : '[--]';
-    debugCoordEl.textContent = `DPR: ${dpr.toFixed(2)} | 逻辑坐标: ${worldStr} | 网格: ${gridStr} | 模式: ${sceneMode} | 资源: ${resource} | 守方: ${placedUnits.length} | 攻方: ${previewClones.length}`;
+    const previewStr = getCurrentPreviewMode();
+    debugCoordEl.textContent = `DPR: ${dpr.toFixed(2)} | 逻辑坐标: ${worldStr} | 网格: ${gridStr} | 模式: ${sceneMode} | 预览: ${previewStr} | 选中: ${session.selectedCardId ?? '无'} | 铲子: ${session.shovelActive ? '开' : '关'} | 资源: ${session.resource} | 守方: ${session.placedUnits.length} | 攻方: ${previewClones.length}`;
   };
 
   const applyScenePreset = (mode: PreviewSceneMode) => {
     sceneMode = mode;
-    resource = initialResource;
-    selectedCardId = null;
-    shovelActive = false;
-    placedUnits = mode === 'empty' ? [] : createShowcaseDefenders(content);
+    insufficientFlashUntilMs = 0;
+    session = {
+      resource: initialResource,
+      selectedCardId: null,
+      shovelActive: false,
+      placedUnits: mode === 'empty' ? [] : createShowcaseDefenders(content),
+      insufficientCardId: null
+    };
     previewClones = mode === 'empty' ? [] : createShowcaseClones(content);
     refreshDebugLine();
   };
@@ -363,6 +396,11 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     applyScenePreset(sceneMode === 'empty' ? 'showcase' : 'empty');
   });
 
+  btnToggleGrid.addEventListener('click', () => {
+    showDebugGrid = !showDebugGrid;
+    btnToggleGrid.textContent = `网格叠线: ${showDebugGrid ? '开' : '关'}`;
+  });
+
   root.querySelector('#btn-resume-lawn')?.addEventListener('click', () => {
     modalPause.classList.add('hidden');
   });
@@ -381,8 +419,8 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   root.querySelector('#btn-back-title')?.addEventListener('click', () => {
     modalPause.classList.add('hidden');
     menuOverlay.classList.remove('hidden');
-    selectedCardId = null;
-    shovelActive = false;
+    session = { ...session, selectedCardId: null, shovelActive: false };
+    refreshDebugLine();
   });
 
   root.querySelectorAll<HTMLButtonElement>('[data-close]').forEach((btn) => {
@@ -428,8 +466,8 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       ev.preventDefault();
       debugDrawer.classList.toggle('hidden');
     } else if (ev.key === 'Escape') {
-      selectedCardId = null;
-      shovelActive = false;
+      session = { ...session, selectedCardId: null, shovelActive: false };
+      refreshDebugLine();
     }
   });
 
@@ -451,12 +489,13 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   canvas.addEventListener('mouseleave', () => {
     hoverWorld = null;
     hoverGrid = null;
+    refreshDebugLine();
   });
 
   canvas.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
-    selectedCardId = null;
-    shovelActive = false;
+    session = { ...session, selectedCardId: null, shovelActive: false };
+    refreshDebugLine();
   });
 
   canvas.addEventListener('click', (ev) => {
@@ -473,8 +512,12 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     }
 
     if (pointInRect(hoverWorld, HUD_LAYOUT.shovelSlot)) {
-      shovelActive = !shovelActive;
-      selectedCardId = null;
+      session = {
+        ...session,
+        shovelActive: !session.shovelActive,
+        selectedCardId: null
+      };
+      refreshDebugLine();
       return;
     }
 
@@ -482,49 +525,30 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       const card = content.defenderCards[i];
       if (!card) continue;
       if (pointInRect(hoverWorld, getCardSlotRect(i))) {
-        shovelActive = false;
-        if (selectedCardId === card.cardId) {
-          selectedCardId = null;
-        } else if (resource >= card.form.cost) {
-          selectedCardId = card.cardId;
+        const nextSession = selectCardInPreview(session, card);
+        if (
+          nextSession.insufficientCardId &&
+          nextSession.insufficientCardId === card.cardId
+        ) {
+          insufficientFlashUntilMs = performance.now() + 450;
         }
+        session = nextSession;
+        refreshDebugLine();
         return;
       }
     }
 
     if (hoverGrid) {
-      const { row, col } = hoverGrid;
-      const existingIdx = placedUnits.findIndex(
-        (u) => u.row === row && u.col === col
+      session = clickCellInPreview(session, hoverGrid, (cardId) =>
+        content.defenderCardById.get(cardId)
       );
-
-      if (shovelActive) {
-        if (existingIdx !== -1) {
-          const removed = placedUnits[existingIdx];
-          if (removed) {
-            resource += Math.floor(removed.card.form.cost * 0.5);
-          }
-          placedUnits.splice(existingIdx, 1);
-          shovelActive = false;
-          refreshDebugLine();
-        }
-        return;
-      }
-
-      if (selectedCardId && existingIdx === -1) {
-        const card = content.defenderCardById.get(selectedCardId);
-        if (card && resource >= card.form.cost) {
-          resource -= card.form.cost;
-          placedUnits.push({ row, col, card });
-          selectedCardId = null;
-          refreshDebugLine();
-        }
-      }
+      refreshDebugLine();
     }
   });
 
   const resizeObserver = new ResizeObserver(() => {
     dpr = resizeCanvasToLogicalViewport(canvas, stageWrap);
+    refreshDebugLine();
   });
   resizeObserver.observe(stageWrap);
 
@@ -533,19 +557,26 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   const frame = (now: number) => {
     const timeSec = ((now - startTime) / 1000) * speedMultiplier;
+    const flashRemaining = Math.max(0, insufficientFlashUntilMs - now);
+    const insufficientPulse = flashRemaining > 0 ? flashRemaining / 450 : 0;
+
     renderer.render(ctx, dpr, {
       timeSec,
       content,
-      resource,
+      resource: session.resource,
       speedMultiplier,
-      selectedCardId,
-      shovelActive,
-      placedUnits,
+      selectedCardId: session.selectedCardId,
+      shovelActive: session.shovelActive,
+      placedUnits: session.placedUnits,
       previewClones,
       hoverWorld,
       hoverGrid,
       waveProgress: sceneMode === 'empty' ? 0.05 : 0.34,
-      levelName: defaultLevel?.name ?? '测试防线 01'
+      levelName: defaultLevel?.name ?? '测试防线 01',
+      showDebugGrid,
+      insufficientCardId:
+        insufficientPulse > 0 ? session.insufficientCardId : null,
+      insufficientPulse
     });
     requestAnimationFrame(frame);
   };

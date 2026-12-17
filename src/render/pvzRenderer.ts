@@ -11,6 +11,8 @@ import {
   HUD_LAYOUT,
   getCardSlotRect,
   pointInRect,
+  resolveCardPreviewMode,
+  type CardHoverPreviewMode,
   type GridCoord,
   type Rect,
   type WorldPoint
@@ -42,6 +44,9 @@ export interface PvzRenderInput {
   hoverGrid: GridCoord | null;
   waveProgress: number;
   levelName: string;
+  showDebugGrid?: boolean;
+  insufficientCardId?: string | null;
+  insufficientPulse?: number;
 }
 
 const ASSET_PATHS = {
@@ -165,6 +170,22 @@ export class PvzRenderer {
     }
   }
 
+  private getCardPreviewMode(input: PvzRenderInput): CardHoverPreviewMode {
+    const isOccupied = input.hoverGrid
+      ? input.placedUnits.some(
+          (u) =>
+            u.row === input.hoverGrid?.row && u.col === input.hoverGrid?.col
+        )
+      : false;
+    return resolveCardPreviewMode({
+      selectedCardId: input.selectedCardId,
+      shovelActive: input.shovelActive,
+      hoverWorld: input.hoverWorld,
+      hoverGrid: input.hoverGrid,
+      isOccupied
+    });
+  }
+
   render(
     ctx: CanvasRenderingContext2D,
     dpr: number,
@@ -173,16 +194,44 @@ export class PvzRenderer {
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const previewMode = this.getCardPreviewMode(input);
+
     this.drawCourtyardBackground(ctx);
-    this.drawTileHighlights(ctx, input);
+    if (input.showDebugGrid) {
+      this.drawDebugGridOverlay(ctx);
+    }
+    this.drawTileHighlights(ctx, input, previewMode);
     this.drawLaneSweepers(ctx);
-    this.drawDefendersAndGhost(ctx, input);
+    this.drawDefendersAndGhost(ctx, input, previewMode);
     this.drawClones(ctx, input);
     this.drawSeedBankHud(ctx, input);
     this.drawTopRightButtons(ctx, input);
     this.drawWaveProgressBar(ctx, input);
-    this.drawHeldCursorItem(ctx, input);
+    this.drawHeldCursorItem(ctx, input, previewMode);
 
+    ctx.restore();
+  }
+
+  private drawDebugGridOverlay(ctx: CanvasRenderingContext2D): void {
+    const { originX, originY, cellWidth, cellHeight, rows, cols } =
+      DEFAULT_GRID_LAYOUT;
+    ctx.save();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = originX + c * cellWidth;
+        const y = originY + r * cellHeight;
+        ctx.strokeRect(x, y, cellWidth, cellHeight);
+        ctx.fillStyle = 'rgba(20, 20, 20, 0.68)';
+        ctx.fillRect(x + 3, y + 3, 38, 15);
+        ctx.fillStyle = '#fef08a';
+        ctx.fillText(`[${r},${c}]`, x + 5, y + 4);
+      }
+    }
     ctx.restore();
   }
 
@@ -200,7 +249,8 @@ export class PvzRenderer {
 
   private drawTileHighlights(
     ctx: CanvasRenderingContext2D,
-    input: PvzRenderInput
+    input: PvzRenderInput,
+    previewMode: CardHoverPreviewMode
   ): void {
     if (!input.hoverGrid) return;
     const { originX, originY, cellWidth, cellHeight } = DEFAULT_GRID_LAYOUT;
@@ -211,7 +261,7 @@ export class PvzRenderer {
       (u) => u.row === row && u.col === col
     );
 
-    if (input.selectedCardId && !occupied) {
+    if (previewMode === 'grid-ghost') {
       ctx.fillStyle = 'rgba(255, 250, 190, 0.22)';
       fillRoundedRect(ctx, x + 4, y + 4, cellWidth - 8, cellHeight - 8, 10);
       ctx.lineWidth = 3;
@@ -223,9 +273,28 @@ export class PvzRenderer {
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
       strokeRoundedRect(ctx, x + 4, y + 4, cellWidth - 8, cellHeight - 8, 10);
-    } else if (input.selectedCardId && occupied) {
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+    } else if (previewMode === 'grid-blocked') {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
       fillRoundedRect(ctx, x + 4, y + 4, cellWidth - 8, cellHeight - 8, 10);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.95)';
+      strokeRoundedRect(ctx, x + 4, y + 4, cellWidth - 8, cellHeight - 8, 10);
+
+      // Clear corner X badge showing cell cannot be deployed onto
+      const bx = x + cellWidth - 20;
+      const by = y + 20;
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(bx, by, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.moveTo(bx - 4.5, by - 4.5);
+      ctx.lineTo(bx + 4.5, by + 4.5);
+      ctx.moveTo(bx + 4.5, by - 4.5);
+      ctx.lineTo(bx - 4.5, by + 4.5);
+      ctx.stroke();
     }
   }
 
@@ -357,7 +426,8 @@ export class PvzRenderer {
 
   private drawDefendersAndGhost(
     ctx: CanvasRenderingContext2D,
-    input: PvzRenderInput
+    input: PvzRenderInput,
+    previewMode: CardHoverPreviewMode
   ): void {
     const { originX, originY, cellWidth, cellHeight } = DEFAULT_GRID_LAYOUT;
 
@@ -377,15 +447,12 @@ export class PvzRenderer {
       });
     }
 
-    if (input.selectedCardId && input.hoverGrid) {
+    if (previewMode === 'grid-ghost' && input.selectedCardId && input.hoverGrid) {
       const { row, col } = input.hoverGrid;
-      const occupied = input.placedUnits.some(
-        (u) => u.row === row && u.col === col
-      );
       const selectedCard = input.content.defenderCardById.get(
         input.selectedCardId
       );
-      if (!occupied && selectedCard) {
+      if (selectedCard) {
         const cx = originX + col * cellWidth + cellWidth / 2;
         const footY = originY + row * cellHeight + cellHeight * 0.86;
         this.drawOcSpriteOrFallback(ctx, {
@@ -542,10 +609,15 @@ export class PvzRenderer {
       const isHovered =
         input.hoverWorld !== null && pointInRect(input.hoverWorld, slot);
       const canAfford = input.resource >= card.form.cost;
+      const isFlashing =
+        input.insufficientCardId === card.cardId &&
+        (input.insufficientPulse ?? 0) > 0;
+      const pulse = isFlashing ? (input.insufficientPulse ?? 0) : 0;
+      const xShake = isFlashing ? Math.sin(pulse * Math.PI * 5) * 4 : 0;
       const yOffset = isSelected ? -5 : isHovered && canAfford ? -2 : 0;
 
       const cardRect: Rect = {
-        x: slot.x,
+        x: slot.x + xShake,
         y: slot.y + yOffset,
         w: slot.w,
         h: slot.h
@@ -618,7 +690,7 @@ export class PvzRenderer {
       ctx.restore();
 
       // Cost strip
-      ctx.fillStyle = canAfford ? '#fffbeb' : '#cbd5e1';
+      ctx.fillStyle = isFlashing ? '#fecaca' : canAfford ? '#fffbeb' : '#cbd5e1';
       fillRoundedRect(
         ctx,
         cardRect.x + 6,
@@ -637,12 +709,20 @@ export class PvzRenderer {
         cardRect.y + cardRect.h - 14
       );
 
-      ctx.lineWidth = isSelected ? 3.5 : isHovered && canAfford ? 3 : 2.5;
-      ctx.strokeStyle = isSelected
-        ? '#facc15'
-        : isHovered && canAfford
-          ? '#65a30d'
-          : INK_BROWN;
+      ctx.lineWidth = isFlashing
+        ? 3.5
+        : isSelected
+          ? 3.5
+          : isHovered && canAfford
+            ? 3
+            : 2.5;
+      ctx.strokeStyle = isFlashing
+        ? '#ef4444'
+        : isSelected
+          ? '#facc15'
+          : isHovered && canAfford
+            ? '#65a30d'
+            : INK_BROWN;
       strokeRoundedRect(
         ctx,
         cardRect.x,
@@ -768,7 +848,8 @@ export class PvzRenderer {
 
   private drawHeldCursorItem(
     ctx: CanvasRenderingContext2D,
-    input: PvzRenderInput
+    input: PvzRenderInput,
+    previewMode: CardHoverPreviewMode
   ): void {
     if (!input.hoverWorld) return;
     if (input.shovelActive) {
@@ -782,7 +863,11 @@ export class PvzRenderer {
           64
         );
       }
-    } else if (input.selectedCardId) {
+      return;
+    }
+
+    // Mutually exclusive: only draw floating cursor icon outside the 5x9 grid
+    if (previewMode === 'cursor-held' && input.selectedCardId) {
       const card = input.content.defenderCardById.get(input.selectedCardId);
       if (card) {
         const artState = this.imageCache.get(card.oc.artwork);
