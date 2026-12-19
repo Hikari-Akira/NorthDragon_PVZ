@@ -4,6 +4,15 @@ export const LOGICAL_HEIGHT = 900;
 export const FIXED_TICK_RATE = 30;
 export const FIXED_DT_SEC = 1 / FIXED_TICK_RATE;
 
+/** Always round periods up, except for multiplication noise at an exact tick. */
+export function secondsToTicks(seconds: number): number {
+  const value = seconds * FIXED_TICK_RATE;
+  const nearest = Math.round(value);
+  return nearest > 0 && Math.abs(value - nearest) <= value * Number.EPSILON
+    ? nearest
+    : Math.ceil(value);
+}
+
 export const DEFAULT_GRID_ROWS = 5;
 export const DEFAULT_GRID_COLS = 9;
 

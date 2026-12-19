@@ -88,13 +88,16 @@ describe('BattleSession integration and UX guards', () => {
     expect(session.currentSnapshot?.tick).toBeLessThanOrEqual(11);
   });
 
-  it('reproduces uncapped stall burst on raw BattleClock (review finding)', () => {
+  it('caps the raw clock at 250ms and discards excess time without losing partial ticks', () => {
     const battle = new Battle(content, 'level_01_test', 2026);
     const clock = new BattleClock(battle);
     clock.frame(0, 1);
     clock.frame(10_000, 1);
-    // Without a per-frame delta cap, one 10s gap advances all 300 ticks synchronously.
-    expect(battle.snapshot().tick).toBe(300);
+    expect(battle.snapshot().tick).toBe(7);
+    clock.frame(10_050, 1);
+    expect(battle.snapshot().tick).toBe(9);
+    clock.frame(20_050, 2);
+    expect(battle.snapshot().tick).toBe(24);
   });
 
   it('plays armorBreak, death, and collect VFX for same-frame events after units disappear, and clears on restart', () => {
@@ -166,12 +169,19 @@ describe('BattleSession integration and UX guards', () => {
     const events = battle.drainEvents();
     expect(snap.clones).toHaveLength(0);
     expect(snap.status).toBe('won');
+    expect(events.find(e => e.type === 'hit')).toMatchObject({
+      side: 'clone', damage: 50, armorAbsorbed: 10
+    });
+    expect(events.find(e => e.type === 'death')).toMatchObject({
+      side: 'clone', prototypeId: 'fx_clone'
+    });
 
     fx.consumeEvents(events, tinyBundle, snap);
     expect(fx.brokenHelms).toHaveLength(1);
     expect(fx.flyingOrbs).toHaveLength(1);
     expect(fx.floatingTexts.some((t) => t.text === '破甲 +15')).toBe(true);
     expect(fx.burstPuffs.some((p) => p.kind === 'death')).toBe(true);
+    expect(fx.burstPuffs.find(p => p.kind === 'death')?.color).toBe('#3b82f6');
 
     fx.clear();
     expect(fx.brokenHelms).toHaveLength(0);

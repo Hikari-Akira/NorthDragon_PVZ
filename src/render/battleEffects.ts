@@ -61,11 +61,6 @@ export interface SweeperDashEffect {
   maxLife: number;
 }
 
-interface UnitMeta {
-  side: 'defender' | 'clone';
-  color: string;
-  name: string;
-}
 
 const SUN_COUNTER_CENTER_X = 86;
 const SUN_COUNTER_CENTER_Y = 54;
@@ -94,13 +89,11 @@ export class BattleEffects {
   readonly muzzleFlashes: MuzzleFlashEffect[] = [];
   readonly sweeperDashes: SweeperDashEffect[] = [];
 
-  private readonly unitMeta = new Map<number, UnitMeta>();
 
   clear(): void {
     this.hitFlashes.clear();
     this.recoilPulses.clear();
     this.projectileColors.clear();
-    this.unitMeta.clear();
     this.floatingTexts.length = 0;
     this.flyingOrbs.length = 0;
     this.brokenHelms.length = 0;
@@ -118,42 +111,9 @@ export class BattleEffects {
     content: ContentBundle,
     snapshot: BattleSnapshot
   ): void {
-    // Keep metadata fresh for live units even if we missed their spawn event.
-    for (const def of snapshot.defenders) {
-      if (!this.unitMeta.has(def.id)) {
-        const card = content.defenderCardById.get(def.cardId);
-        if (card) {
-          this.unitMeta.set(def.id, {
-            side: 'defender',
-            color: card.oc.themeColor,
-            name: card.oc.name
-          });
-        }
-      }
-    }
-    for (const clone of snapshot.clones) {
-      if (!this.unitMeta.has(clone.id)) {
-        const entry = content.clonePrototypeById.get(clone.prototypeId);
-        if (entry) {
-          this.unitMeta.set(clone.id, {
-            side: 'clone',
-            color: entry.oc.themeColor,
-            name: entry.prototype.displayName
-          });
-        }
-      }
-    }
-
     for (const event of events) {
       switch (event.type) {
         case 'deploy': {
-          const card = content.defenderCardById.get(event.cardId);
-          const color = card?.oc.themeColor ?? '#fef08a';
-          this.unitMeta.set(event.id, {
-            side: 'defender',
-            color,
-            name: card?.oc.name ?? event.cardId
-          });
           this.burstPuffs.push({
             x: event.x,
             y: rowFootY(event.row),
@@ -191,13 +151,6 @@ export class BattleEffects {
           break;
         }
         case 'spawn': {
-          const entry = content.clonePrototypeById.get(event.prototypeId);
-          const color = entry?.oc.themeColor ?? '#94a3b8';
-          this.unitMeta.set(event.id, {
-            side: 'clone',
-            color,
-            name: entry?.prototype.displayName ?? event.prototypeId
-          });
           this.burstPuffs.push({
             x: event.x,
             y: rowFootY(event.row),
@@ -210,8 +163,7 @@ export class BattleEffects {
           break;
         }
         case 'shoot': {
-          const meta = this.unitMeta.get(event.id);
-          const color = meta?.color ?? '#38bdf8';
+          const color = content.defenderCardById.get(event.cardId)?.oc.themeColor ?? '#38bdf8';
           this.projectileColors.set(event.projectileId, color);
           this.recoilPulses.set(event.id, 0.2);
           this.muzzleFlashes.push({
@@ -224,15 +176,14 @@ export class BattleEffects {
           break;
         }
         case 'hit': {
-          const meta = this.unitMeta.get(event.id);
-          const isDefender = meta?.side === 'defender';
+          const isDefender = event.side === 'defender';
           this.hitFlashes.set(event.id, 0.14);
           this.floatingTexts.push({
             x: event.x + (isDefender ? -10 : 8),
             y: rowFootY(event.row) - 74,
             vy: -44,
             text: `-${event.damage}`,
-            color: isDefender ? '#fca5a5' : '#fef9c3',
+            color: isDefender ? '#fca5a5' : event.armorAbsorbed > 0 ? '#bde9ff' : '#fef9c3',
             life: 0.55,
             maxLife: 0.55,
             scale: 0.85
@@ -275,14 +226,14 @@ export class BattleEffects {
           break;
         }
         case 'death': {
-          const meta = this.unitMeta.get(event.id);
-          const fallbackColor =
-            event.side === 'clone' ? '#a8a29e' : '#fca5a5';
+          const color = event.side === 'clone'
+            ? content.clonePrototypeById.get(event.prototypeId)?.oc.themeColor ?? '#a8a29e'
+            : content.defenderCardById.get(event.cardId)?.oc.themeColor ?? '#fca5a5';
           this.burstPuffs.push({
             x: event.x,
             y: rowFootY(event.row) - 34,
             radius: 56,
-            color: meta?.color ?? fallbackColor,
+            color,
             life: 0.48,
             maxLife: 0.48,
             kind: 'death'
@@ -346,16 +297,6 @@ export class BattleEffects {
         }
         case 'end':
           break;
-      }
-    }
-
-    // Prune metadata for units and projectiles that are no longer alive.
-    const liveUnits = new Set<number>();
-    for (const def of snapshot.defenders) liveUnits.add(def.id);
-    for (const clone of snapshot.clones) liveUnits.add(clone.id);
-    for (const id of this.unitMeta.keys()) {
-      if (!liveUnits.has(id)) {
-        this.unitMeta.delete(id);
       }
     }
 

@@ -78,6 +78,11 @@ export function writeSaveToDir(saveDir: string, input: SaveData): SaveWriteResul
 
     // Only refresh backup when the current main save is valid, preserving good progress.
     const existingValid = tryReadValidSave(mainPath);
+    if (!existingValid && loadSaveFromDir(saveDir).status === 'corrupted_fallback') {
+      // The settings and debug buttons also share this writer. Never replace an
+      // unreadable save (including a newer version) with fallback defaults.
+      return { ok: false, saveDir, error: '存档无法读取，已保留原文件。' };
+    }
     if (existingValid) {
       fs.copyFileSync(mainPath, backupPath);
     }

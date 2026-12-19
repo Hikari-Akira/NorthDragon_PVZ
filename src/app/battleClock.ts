@@ -2,6 +2,8 @@ import type { Battle } from '@/core/battle';
 import { FIXED_TICK_RATE } from '@/core/constants';
 
 const UNITS_PER_TICK = 1_000_000;
+// OS stalls and dragging a window can suspend rAF without firing blur.
+const MAX_FRAME_UNITS = FIXED_TICK_RATE * UNITS_PER_TICK / 4;
 
 /** One clock per battle. Give it frame timestamps in ms, including paused frames. */
 export class BattleClock {
@@ -26,7 +28,7 @@ export class BattleClock {
     const now = Math.round(nowMs * FIXED_TICK_RATE * UNITS_PER_TICK / 1000);
     if (this.lastTime !== null) {
       if (now <= this.lastTime) return;
-      this.remainder += (now - this.lastTime) * speed;
+      this.remainder += Math.min(now - this.lastTime, MAX_FRAME_UNITS) * speed;
       while (this.remainder >= UNITS_PER_TICK && this.battle.status === 'running') {
         this.remainder -= UNITS_PER_TICK;
         this.battle.step();

@@ -151,7 +151,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         <div class="pvz-wood-modal compact wood-surface">
           <div class="pvz-modal-header">
             <h2>游戏菜单</h2>
-            <button class="pvz-close-btn" data-close="modal-pause" type="button">继续</button>
+            <button class="pvz-close-btn" data-close="modal-pause" type="button">关闭</button>
           </div>
           <div class="pvz-menu-stack">
             <button class="pvz-wood-btn primary" id="btn-resume-lawn" type="button">返回庭院</button>
@@ -170,6 +170,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
             <h2>选项设置</h2>
             <button class="pvz-close-btn" data-close="modal-settings" type="button">关闭</button>
           </div>
+          <p id="settings-note" class="pvz-result-note hidden" role="status"></p>
           <div class="pvz-menu-stack">
             <div class="pvz-setting-row parchment-surface">
               <span>默认战斗倍速</span>
@@ -248,6 +249,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   const modalAlmanac = root.querySelector<HTMLElement>('#modal-almanac');
   const modalPause = root.querySelector<HTMLElement>('#modal-pause');
   const modalSettings = root.querySelector<HTMLElement>('#modal-settings');
+  const settingsNote = root.querySelector<HTMLElement>('#settings-note');
   const modalResult = root.querySelector<HTMLElement>('#modal-result');
   const resultTitle = root.querySelector<HTMLElement>('#result-title');
   const resultTime = root.querySelector<HTMLElement>('#result-time');
@@ -276,6 +278,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     !modalAlmanac ||
     !modalPause ||
     !modalSettings ||
+    !settingsNote ||
     !modalResult ||
     !resultTitle ||
     !resultTime ||
@@ -389,19 +392,34 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     const loaded = await bridge.loadSave();
     currentSave = loaded.data;
     saveLoadStatus = loaded.status;
+    const protectedSave = loaded.status === 'corrupted_fallback';
+    btnSave.disabled = protectedSave;
+    settingsNote.textContent = protectedSave
+      ? '存档无法读取，已保留原文件。设置仅在本次运行中生效。'
+      : '';
+    settingsNote.classList.toggle('hidden', !protectedSave);
     saveStatusEl.textContent = `存档[${loaded.status}] 已通关: ${loaded.data.clearedLevels.length} | 目录: ${loaded.saveDir}`;
     syncSettingsUi();
   };
 
   const persistSave = async (next: SaveData) => {
+    const previous = currentSave;
     currentSave = next;
     syncSettingsUi();
     const bridge = window.desktopBridge;
-    if (!bridge) return false;
-    const res = await bridge.writeSave(next);
+    if (!bridge || saveLoadStatus === 'corrupted_fallback') return false;
+    const res = await bridge.writeSave(next).catch(() => ({
+      ok: false, error: '无法连接存档服务'
+    }));
     if (res.ok) {
-      await refreshSaveInfo();
+      if (currentSave === next) await refreshSaveInfo();
       return true;
+    }
+    if (currentSave === next) {
+      currentSave = previous;
+      syncSettingsUi();
+      settingsNote.textContent = '写入失败，已恢复上次设置。';
+      settingsNote.classList.remove('hidden');
     }
     saveStatusEl.textContent = `存档写入失败: ${res.error ?? '未知错误'}`;
     return false;
@@ -457,6 +475,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   };
 
   const startFreshBattle = () => {
+    clearHover();
     reopenPauseAfterSubModal = false;
     modalPause.classList.add('hidden');
     modalAlmanac.classList.add('hidden');
@@ -499,7 +518,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   const resumeFromPauseMenu = () => {
     modalPause.classList.add('hidden');
-    if (session.mode === 'battle' && !session.isBattleFinished) {
+    if (session.pauseReason === 'menu') {
       session.setPaused(false, 'none');
     }
     syncPauseBanner();
@@ -640,6 +659,10 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   });
 
   window.addEventListener('keydown', (ev) => {
+    if (ev.repeat && [' ', 'p', 'escape', 'f3'].includes(ev.key.toLowerCase())) {
+      ev.preventDefault();
+      return;
+    }
     if (ev.key === 'F3') {
       ev.preventDefault();
       debugDrawer.classList.toggle('hidden');

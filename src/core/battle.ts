@@ -1,6 +1,6 @@
 import type { ContentBundle } from '../content/registry';
 import type { LevelConfig } from '../content/schemas';
-import { DEFAULT_GRID_LAYOUT as grid, FIXED_TICK_RATE as HZ } from './constants';
+import { DEFAULT_GRID_LAYOUT as grid, FIXED_TICK_RATE as HZ, secondsToTicks as ticks } from './constants';
 import { createSeededRng, type SeededRng } from './rng';
 import type {
   BattleCommand, BattleEffect, BattleEvent, BattleSnapshot, BattleStatus,
@@ -13,7 +13,6 @@ type BattleContent = Pick<ContentBundle,
 
 const cellX = (col: number) => grid.originX + (col + 0.5) * grid.cellWidth;
 const cellY = (row: number) => grid.originY + (row + 0.5) * grid.cellHeight;
-const ticks = (sec: number) => Math.ceil(sec * HZ);
 
 function location(unit: Defender | Clone) {
   return { id: unit.id, row: unit.row, x: 'col' in unit ? cellX(unit.col) : unit.x };
@@ -215,7 +214,7 @@ export class Battle {
           damage: form.params.damage, speed: form.params.projectileSpeed
         };
         this.projectiles.push(shot);
-        this.emit({ type: 'shoot', ...location(unit), projectileId: shot.id });
+        this.emit({ type: 'shoot', ...location(unit), projectileId: shot.id, cardId: unit.cardId });
         unit.nextActionTick = this.tick + ticks(form.params.attackIntervalSec);
       }
     }
@@ -225,7 +224,10 @@ export class Battle {
     const absorbed = Math.min(clone.armorHp, shot.damage);
     clone.armorHp -= absorbed;
     clone.hp = Math.max(0, clone.hp - (shot.damage - absorbed));
-    this.emit({ type: 'hit', ...location(clone), sourceId: shot.sourceId, damage: shot.damage });
+    this.emit({
+      type: 'hit', side: 'clone', ...location(clone), sourceId: shot.sourceId,
+      damage: shot.damage, armorAbsorbed: absorbed
+    });
     if (clone.equipmentId && clone.armorHp === 0) {
       const equipmentId = clone.equipmentId;
       clone.equipmentId = null;
@@ -233,7 +235,9 @@ export class Battle {
       this.emit({ type: 'armorBreak', ...location(clone), equipmentId, reward });
       if (reward > 0) this.drop(clone.row, clone.x, reward);
     }
-    if (clone.hp === 0) this.emit({ type: 'death', side: 'clone', ...location(clone) });
+    if (clone.hp === 0) {
+      this.emit({ type: 'death', side: 'clone', ...location(clone), prototypeId: clone.prototypeId });
+    }
   }
 
   private advanceProjectiles(): void {
@@ -304,10 +308,12 @@ export class Battle {
       const damage = proto.attackDamage * (gear?.attackMultiplier ?? 1);
       target.hp = Math.max(0, target.hp - damage);
       unit.nextAttackTick = this.tick + interval;
-      this.emit({ type: 'hit', ...location(target), sourceId: unit.id, damage });
+      this.emit({
+        type: 'hit', side: 'defender', ...location(target), sourceId: unit.id, damage, armorAbsorbed: 0
+      });
       if (target.hp === 0) {
         this.removeDefender(this.defenders.indexOf(target));
-        this.emit({ type: 'death', side: 'defender', ...location(target) });
+        this.emit({ type: 'death', side: 'defender', ...location(target), cardId: target.cardId });
       }
     }
   }

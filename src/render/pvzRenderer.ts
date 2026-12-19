@@ -5,7 +5,7 @@ import type {
 } from '@/content/registry';
 import type { EquipmentConfig } from '@/content/schemas';
 import type { Drop, Projectile } from '@/core/battleTypes';
-import { FIXED_TICK_RATE, LOGICAL_HEIGHT, LOGICAL_WIDTH } from '@/core/constants';
+import { FIXED_TICK_RATE, LOGICAL_HEIGHT, LOGICAL_WIDTH, secondsToTicks } from '@/core/constants';
 import type { BattleEffects } from './battleEffects';
 import { AssetImageCache } from './imageCache';
 import {
@@ -1035,7 +1035,7 @@ export class PvzRenderer {
 
       // Cooldown curtain & remaining seconds from BattleSnapshot.cooldownTicks
       if (isOnCooldown) {
-        const maxCdTicks = Math.max(1, Math.ceil(card.form.cooldownSec * FIXED_TICK_RATE));
+        const maxCdTicks = Math.max(1, secondsToTicks(card.form.cooldownSec));
         const ratio = Math.min(1, cooldownTicks / maxCdTicks);
         const curtainH = Math.round((cardRect.h - 24) * ratio);
         ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
@@ -1046,7 +1046,7 @@ export class PvzRenderer {
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 3;
         ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
-        const secText = (cooldownTicks / FIXED_TICK_RATE).toFixed(1);
+        const secText = (Math.ceil(cooldownTicks * 10 / FIXED_TICK_RATE) / 10).toFixed(1);
         ctx.strokeText(secText, cardRect.x + cardRect.w / 2, cardRect.y + 38);
         ctx.fillText(secText, cardRect.x + cardRect.w / 2, cardRect.y + 38);
       }

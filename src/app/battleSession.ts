@@ -22,9 +22,6 @@ export type CardFeedbackKind = 'none' | 'insufficient' | 'cooldown';
 
 export const DEFAULT_BATTLE_SEED = 2026;
 const CARD_FEEDBACK_DURATION_MS = 450;
-// Cap single rAF delta so OS stalls or dragging the window title bar never dump
-// hundreds of simulation ticks at once.
-const MAX_FRAME_DELTA_MS = 250;
 
 export function createShowcaseDefenders(
   content: ContentBundle
@@ -103,7 +100,6 @@ export class BattleSession {
   private clock: BattleClock | null = null;
   private latestSnapshot: BattleSnapshot | null = null;
   private lastRawNowMs: number | null = null;
-  private virtualClockMs = 0;
 
   constructor(
     private readonly content: ContentBundle,
@@ -160,7 +156,6 @@ export class BattleSession {
     this.lastCommandResult = 'none';
     this.resultShown = false;
     this.lastRawNowMs = null;
-    this.virtualClockMs = 0;
     this.effects.clear();
 
     const battle = new Battle(this.content, levelId, seed);
@@ -422,20 +417,13 @@ export class BattleSession {
     const wallDtMs =
       this.lastRawNowMs === null ? 0 : Math.max(0, nowMs - this.lastRawNowMs);
     this.lastRawNowMs = nowMs;
-    const clampedWallDtMs = Math.min(wallDtMs, MAX_FRAME_DELTA_MS);
-
-    this.effects.update(clampedWallDtMs / 1000);
+    this.effects.update(wallDtMs / 1000);
 
     if (this.mode !== 'battle' || !this.battle || !this.clock) {
       return { snapshot: null, justFinished: null };
     }
 
-    if (this.battle.status === 'running') {
-      this.virtualClockMs += clampedWallDtMs;
-      this.clock.frame(this.virtualClockMs, this.speedMultiplier);
-    } else {
-      this.clock.resetTime();
-    }
+    this.clock.frame(nowMs, this.speedMultiplier);
 
     const snapshot = this.battle.snapshot();
     this.latestSnapshot = snapshot;

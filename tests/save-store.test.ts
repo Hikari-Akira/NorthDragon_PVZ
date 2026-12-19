@@ -52,15 +52,33 @@ describe('electron saveStore safety', () => {
     expect(recovered.data.clearedLevels).toEqual(['level_01_test']);
   });
 
-  it('does not overwrite corrupted files when both main and backup fail', () => {
+  it('refuses writes from any source when both main and backup are unreadable', () => {
     const dir = makeTempDir();
     const brokenContent = 'NOT_VALID_JSON';
     fs.writeFileSync(path.join(dir, 'save.json'), brokenContent, 'utf-8');
+    const futureVersion = '{"version":2,"clearedLevels":["future"]}';
+    fs.writeFileSync(path.join(dir, 'save.json.bak'), futureVersion, 'utf-8');
 
     const result = loadSaveFromDir(dir);
     expect(result.status).toBe('corrupted_fallback');
+    result.data.settings.defaultSpeed = 2;
+    expect(writeSaveToDir(dir, result.data).ok).toBe(false);
+    expect(fs.readFileSync(path.join(dir, 'save.json.bak'), 'utf-8')).toBe(futureVersion);
+    expect(fs.existsSync(path.join(dir, 'save.json.tmp'))).toBe(false);
     expect(fs.readFileSync(path.join(dir, 'save.json'), 'utf-8')).toBe(
       brokenContent
     );
+  });
+
+  it('allows saving recovered progress without rotating a corrupt main into the backup', () => {
+    const dir = makeTempDir();
+    fs.writeFileSync(path.join(dir, 'save.json'), '{invalid');
+    const data = { ...createDefaultSaveData(), clearedLevels: ['old'] };
+    fs.writeFileSync(path.join(dir, 'save.json.bak'), JSON.stringify(data));
+    const recovered = loadSaveFromDir(dir);
+    recovered.data.clearedLevels.push('new');
+    expect(writeSaveToDir(dir, recovered.data).ok).toBe(true);
+    expect(loadSaveFromDir(dir).data.clearedLevels).toEqual(['old', 'new']);
+    expect(fs.readFileSync(path.join(dir, 'save.json.bak'), 'utf-8')).toBe(JSON.stringify(data));
   });
 });

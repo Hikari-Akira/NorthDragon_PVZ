@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createSeededRng } from '@/core/rng';
+import { secondsToTicks } from '@/core/constants';
+
+it('rounds only actual fractional ticks upwards, including sub-tick intervals', () => {
+  expect([0, 0.000001, 8.3, 16.1, 16.6, 8.300001].map(secondsToTicks))
+    .toEqual([0, 1, 249, 483, 498, 250]);
+});
 
 describe('core seeded RNG', () => {
   it('produces identical sequence for identical seed', () => {

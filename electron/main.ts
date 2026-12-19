@@ -4,7 +4,10 @@ import path from 'node:path';
 import { loadSaveFromDir, writeSaveToDir } from './saveStore';
 import type { SaveData } from '../src/shared/saveSchema';
 
+let verificationSaveDir: string | undefined;
+
 function getSaveDir(): string {
+  if (verificationSaveDir) return verificationSaveDir;
   // Isolate dev and packaged userData save folders so testing never pollutes player progress.
   const folderName = app.isPackaged ? 'saves' : 'saves-dev';
   return path.join(app.getPath('userData'), folderName);
@@ -185,11 +188,46 @@ async function runVisualVerification(
   const afterSecondShovelDebug = await readDebug();
   const pausedAfterWaitDebug = await readDebug();
 
-  // 3. Full live level_01_test victory playback at 2x speed with blur auto-pause check
+  // Closing a menu must restore a pre-existing tactical pause.
+  await clickWorld(1510, 42);
+  await win.webContents.executeJavaScript(
+    `document.getElementById('btn-resume-lawn').click()`
+  );
+  await delay(250);
+  const afterMenuDebug = await readDebug();
+
+  // Exercise defeat first, with no prior save in this verification run.
+  await clickWorld(1510, 42);
   await win.webContents.executeJavaScript(
     `document.getElementById('btn-reset-lawn').click()`
   );
+  await clickWorld(1376, 42);
+  const lossDeadline = Date.now() + 75000;
+  let defeatVisible = false;
+  while (Date.now() < lossDeadline) {
+    defeatVisible = await win.webContents.executeJavaScript(
+      `!document.getElementById('modal-result').classList.contains('hidden')`
+    );
+    if (defeatVisible) break;
+    await delay(250);
+  }
+  if (!defeatVisible) throw new Error('Empty battle failed to reach the result screen');
+  await saveShot('09-defeat-modal.png');
+  const defeatDebug = await readDebug();
+  const defeatTitle = await win.webContents.executeJavaScript(
+    `document.getElementById('result-title').textContent`
+  );
+  const filesAfterDefeat = fs.readdirSync(getSaveDir());
+  await win.webContents.executeJavaScript(
+    `document.getElementById('btn-result-restart').click()`
+  );
   await delay(150);
+  const filesAfterRestart = fs.readdirSync(getSaveDir());
+  const defeatCleanOk = defeatDebug.includes('状态: lost') && defeatTitle === '防线失守' &&
+    filesAfterDefeat.length === 0 && filesAfterRestart.length === 0 &&
+    (await readDebug()).includes('状态: running');
+
+  // Full live level_01_test victory playback at 2x speed with blur auto-pause check
   await clickWorld(1376, 42); // Speed 2x
   await clickWorld(188, 69); // Amber (50) -> [0, 0]
   await clickWorld(309, 226);
@@ -421,8 +459,7 @@ async function runVisualVerification(
       afterMenuTxt.includes('资源: 150') &&
       afterMenuTxt.includes('守方: 0');
 
-    // Pause again after resume button closed pause modal
-    await clickWorld(1243, 42);
+    // Closing the menu preserves the manual pause from resetPaused().
     const escPt = await toClientDipPoint(1100, 50);
     await clickDip(escPt.x, escPt.y, 'right');
 
@@ -490,6 +527,8 @@ async function runVisualVerification(
   };
   const pausedTick = parseField(pausedBeforeDebug, 'Tick');
   const pausedResource = parseField(pausedBeforeDebug, '资源');
+  const menuPauseOk = afterMenuDebug.includes('状态: paused(manual)') &&
+    parseField(afterMenuDebug, 'Tick') === pausedTick;
 
   const pausedAndExclusivityOk =
     battleStartDebug.includes('模式: battle') &&
@@ -518,6 +557,12 @@ async function runVisualVerification(
     victoryVisible && resultTitleText === '防线大捷' && victorySavedOk;
 
   const report = {
+    menuPauseOk,
+    defeatCleanOk,
+    defeatDebug,
+    filesAfterDefeat,
+    filesAfterRestart,
+    verificationSaveDir,
     pausedAndExclusivityOk,
     blurPauseOk,
     liveVictoryOk,
@@ -550,6 +595,8 @@ async function runVisualVerification(
   );
 
   return (
+    menuPauseOk &&
+    defeatCleanOk &&
     pausedAndExclusivityOk &&
     blurPauseOk &&
     liveVictoryOk &&
@@ -581,6 +628,12 @@ app.whenReady().then(() => {
   const captureArg = process.argv.find((arg) =>
     arg.startsWith('--verify-visuals=')
   );
+  // A scripted victory must never unlock a level in the player's real save.
+  if (captureArg && !process.argv.includes('--smoke-check')) {
+    const outDir = captureArg.slice('--verify-visuals='.length);
+    fs.mkdirSync(outDir, { recursive: true });
+    verificationSaveDir = fs.mkdtempSync(path.join(outDir, 'test-saves-'));
+  }
   const win = createMainWindow(Boolean(captureArg));
 
   if (process.argv.includes('--smoke-check')) {

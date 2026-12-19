@@ -71,10 +71,12 @@ export type BattleEffect =
   | ({ type: 'deploy'; cardId: string } & UnitLocation)
   | ({ type: 'withdraw'; refund: number } & UnitLocation)
   | ({ type: 'spawn'; prototypeId: string } & UnitLocation)
-  | ({ type: 'shoot'; projectileId: number } & UnitLocation)
-  | ({ type: 'hit'; sourceId: number; damage: number } & UnitLocation)
+  | ({ type: 'shoot'; projectileId: number; cardId: string } & UnitLocation)
+  | ({ type: 'hit'; side: 'defender' | 'clone'; sourceId: number;
+       damage: number; armorAbsorbed: number } & UnitLocation)
   | ({ type: 'armorBreak'; equipmentId: string; reward: number } & UnitLocation)
-  | ({ type: 'death'; side: 'defender' | 'clone' } & UnitLocation)
+  | ({ type: 'death'; side: 'defender'; cardId: string } & UnitLocation)
+  | ({ type: 'death'; side: 'clone'; prototypeId: string } & UnitLocation)
   | ({ type: 'drop' | 'collect' } & Drop)
   | { type: 'guard'; row: number }
   | { type: 'end'; result: 'won' | 'lost' };
