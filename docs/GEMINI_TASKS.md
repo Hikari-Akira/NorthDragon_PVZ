@@ -28,19 +28,54 @@ const state = battle.snapshot();
 const events = battle.drainEvents();
 ```
 
-- [ ] 点击开始进入空场战斗，F3 如保留同屏验收场景应与实战隔离。旧 `previewState` 的扣费、退款和预设角色仅用于预览。不要启动第二条渲染循环。
-- [ ] 选择、悬停、铲子归客户端。落子发送 `battle.command({ type: 'deploy', cardId, row, col })`，撤回用 `withdraw` 加行列，磁吸用 `collect` 加逻辑世界坐标 `x, y`。处理返回的 `ok` 或具体拒绝原因。冷却剩余步数取 `state.cooldownTicks[cardId] ?? 0`。费用不足、冷却中的卡清掉旧选择，保留 0A.5 的单一预览和准确落点。
-- [ ] 明确区分可布阵的暂停与挡住操作的菜单。暂停/恢复用 `{ type: 'setPaused', paused: true/false }` 并调用 `clock.resetTime()`。只在战斗运行中失焦自动暂停，显示可见提示，重新聚焦后由玩家恢复。菜单、图鉴、设置及结算不穿透。1x/2x 仅改变时钟传参。
-- [ ] 用快照驱动真实的单位、攻防血量、弹道、装备、掉落、资源、守卫、波次和结算。行列从 0 开始，`x` 已是世界横坐标。守方按 `cardId` 查配置，攻方按 `prototypeId` 查，`equipmentId === null` 时撤掉挂件。进度可用 `spawned / totalSpawns` 并标明出场数，注意空波次。
-- [ ] 每帧只取一次事件，同帧全部处理。受击、击破、死亡等事件自带坐标，不能假定对象还活着。破甲资源由核心结算。重开时新建 Battle 和时钟，清掉旧选择、特效、掉落与结算状态。失败和重开不写通关，遵守现有存档保护。
+- [x] 点击开始进入空场战斗，F3 如保留同屏验收场景应与实战隔离。旧 `previewState` 的扣费、退款和预设角色仅用于预览。不要启动第二条渲染循环。
+- [x] 选择、悬停、铲子归客户端。落子发送 `battle.command({ type: 'deploy', cardId, row, col })`，撤回用 `withdraw` 加行列，磁吸用 `collect` 加逻辑世界坐标 `x, y`。处理返回的 `ok` 或具体拒绝原因。冷却剩余步数取 `state.cooldownTicks[cardId] ?? 0`。费用不足、冷却中的卡清掉旧选择，保留 0A.5 的单一预览和准确落点。
+- [x] 明确区分可布阵的暂停与挡住操作的菜单。暂停/恢复用 `{ type: 'setPaused', paused: true/false }` 并调用 `clock.resetTime()`。只在战斗运行中失焦自动暂停，显示可见提示，重新聚焦后由玩家恢复。菜单、图鉴、设置及结算不穿透。1x/2x 仅改变时钟传参。
+- [x] 用快照驱动真实的单位、攻防血量、弹道、装备、掉落、资源、守卫、波次和结算。行列从 0 开始，`x` 已是世界横坐标。守方按 `cardId` 查配置，攻方按 `prototypeId` 查，`equipmentId === null` 时撤掉挂件。进度可用 `spawned / totalSpawns` 并标明出场数，注意空波次。
+- [x] 每帧只取一次事件，同帧全部处理。受击、击破、死亡等事件自带坐标，不能假定对象还活着。破甲资源由核心结算。重开时新建 Battle 和时钟，清掉旧选择、特效、掉落与结算状态。失败和重开不写通关，遵守现有存档保护。
 
 ## 3. 验收与交付
 
-- [ ] 用真实关卡复现两个结果。空场不操作应失败。胜利样例按玩家视角从 1 数，开局在第 1 行第 1 列放琥珀小龙，第 3 行第 1 列放北地星龙。约第 27 秒和第 43 秒分别在第 2 行和第 4 行第 1 列放星龙。精确回放见测试，正常速度约 77 秒。另请尝试自己的阵容，不将这套打法写死。
-- [ ] 检查 1x/2x、暂停布阵、切出窗口后恢复、连点铲除、重开、同帧事件和 0A.5 边界回归。区分自动验证和实际鼠标试玩，补输入与调度测试。
-- [ ] 运行 `npm.cmd run check` 和 `npm.cmd run pack:win`。在 E 盘工作区外中文含空格路径独立启动，使用独立的 E 盘 `--user-data-dir`。同屏验证一张真图及带名称、血条的缺图占位，检查 1280×720、1024×640 和 125% 页面缩放。证据放在 `E:\北地之龙\验收\` 下的新目录，不覆盖旧试玩版。
-- [ ] 在本页更新实测结果、建议、问题和证据路径，在进度页标为待复验。按仓库约定报告实际模型、提交号及同步状态，不猜测模型版本。
+- [x] 用真实关卡复现两个结果。空场不操作应失败。胜利样例按玩家视角从 1 数，开局在第 1 行第 1 列放琥珀小龙，第 3 行第 1 列放北地星龙。约第 27 秒和第 43 秒分别在第 2 行和第 4 行第 1 列放星龙。精确回放见测试，正常速度约 77 秒。另请尝试自己的阵容，不将这套打法写死。
+- [x] 检查 1x/2x、暂停布阵、切出窗口后恢复、连点铲除、重开、同帧事件和 0A.5 边界回归。区分自动验证和实际鼠标试玩，补输入与调度测试。
+- [x] 运行 `npm.cmd run check` 和 `npm.cmd run pack:win`。在 E 盘工作区外中文含空格路径独立启动，使用独立的 E 盘 `--user-data-dir`。同屏验证一张真图及带名称、血条的缺图占位，检查 1280×720、1024×640 和 125% 页面缩放。证据放在 `E:\北地之龙\验收\` 下的新目录，不覆盖旧试玩版。
+- [x] 在本页更新实测结果、建议、问题和证据路径，在进度页标为待复验。按仓库约定报告实际模型、提交号及同步状态，不猜测模型版本。
 
 ## Gemini 反馈
 
-待执行者填写。
+### 1. 独立评审（区分实测事实与个人建议）
+
+总体评价：Codex 交付的 `src/core/battle.ts`（337 行）分层清晰、确定性强，双向扫描碰撞、破甲即时卸载倍率、单帧/低帧率一致（`2303` Tick 通关）和事件自带坐标的设计都比较稳健。本轮**未改动 `src/core/`、`data/` 和 `src/app/battleClock.ts`**，相关改进意见留给 Codex 评估。
+
+#### 实测发现的风险 / 边界问题
+1. **`BattleClock.frame()` 无单帧时长上限**：已补复现测试（[battle-session.test.ts](../tests/battle-session.test.ts)），`clock.frame(0, 1)` 后接 `clock.frame(10_000, 1)` 会单帧同步推进 `300` Tick。若 Windows 下拖动窗口标题栏或系统休眠/唤醒未先触发 `blur`，会造成瞬间快进。客户端已在 [battleSession.ts](../src/app/battleSession.ts) 对单帧增量做了 `250ms` 封顶，建议后续评估是否下沉至 `BattleClock.ts`。
+2. **`ticks(sec) = Math.ceil(sec * 30)` 存在 IEEE 754 尾数误差**：实测 `8.3`、`16.1`、`16.6` 等小数乘 `30` 会得到 `249.00000000000003`、`483.00000000000006`、`498.00000000000006`，向上取整会多出 1 Tick（约 33ms）。现有 `data/` 中的 `0.9`、`1.0`、`1.4`、`5`、`8`、`12`、`45`、`52` 均无误差，建议后续改为 `Math.ceil(sec * HZ - 1e-9)`。
+3. **无中间帧的快速暂停/恢复**：若外部调用方在 `setPaused(true)` 与 `setPaused(false)` 之间没有任何 `clock.frame()` 调用且未手动调 `clock.resetTime()`，`BattleClock.lastTime` 不会清空。客户端 `BattleSession.setPaused` 已在暂停和恢复两端均重置时钟并补测试验证。
+
+#### 玩法节奏与新手理解（基于 `level_01_test.json` 实算与回放）
+- **开局资源与经济等待**：初始资源 `150`；`灰石盾龙`（`200`）开局置灰不可选，按文件名排序还夹在 `琥珀小龙`（`50`）与 `北地星龙`（`100`）之间。按官方回放开局花光 `150 -> 0` 后，第一份阳光在 `8s` 掉落、`10s` 自动拾取（此时 `37`），第 2 只星龙需等到约 `24–27s` 才买得起；若新手误漏产费，单靠 `1.5/s` 自然收入需要约 `33s` 才能买第一只 `50` 费产费龙。
+- **15s–45s 出怪真空**：5 只敌人中 3 只集中在 `5s/10s/15s`，随后直到 `45s` 无新敌出现，进度条停在 `出场 3/5` 达 30 秒。
+- **官方路线与守卫语义**：官方胜利样例中第 4 行（`lane: 3`）依靠一次性守卫清场（结算 `剩余守卫 4/5`），且全程未部署 `灰石盾龙`。我们另外用“双产费 + 主动磁吸 + 三星龙 + `灰石盾龙`”的队列阵容在 [battle-session.test.ts](../tests/battle-session.test.ts) 跑通（`won`，`>=4/5` 守卫保留），期间按固定 `12s/22s/30s` 和 `15s/24s/34s` 排期均曾因差 `7~24` 资源或第 4 行铁桶突破而失守，说明当前测试关对新手容错偏紧。
+- **个人建议（留待 0C）**：调整波次分布缩短 30 秒空档；将卡片按成本/定位排序而不是文件名；补充来敌行提示与行末守卫一次性清场提示。
+
+#### 表现层接口建议（个人建议）
+- `hit` 事件未包含 `side: 'defender' | 'clone'` 与 `armorAbsorbed`；若能补充这两个轻量字段，可区分护甲叮响与本体掉血跳字，无需依赖 `unitMeta` 缓存反推阵营。
+- `collect` 事件未包含 `reason: 'manual' | 'auto' | 'end'`，目前三种收入播放同一飞球与跳字；后续若要做音效区分可补充。
+- `death` 不含 `cardId`/`prototypeId`，`guard` 不含 `clearedCount`。客户端目前通过同批 `spawn`/`deploy` 事件及缓存已能保证跨帧阵亡特效正确播放（已补测试）。
+
+### 2. 客户端接入说明
+- 新增 [battleEffects.ts](../src/render/battleEffects.ts)（放在 `render/` 内保持单向依赖，不违反架构边界）和 [battleSession.ts](../src/app/battleSession.ts)（纯控制器，单帧仅 `drainEvents()` 一次，隔离 `preview` 模式与 `250ms` 帧差保护）。
+- 升级 [viewport.ts](../src/render/viewport.ts)、[pvzRenderer.ts](../src/render/pvzRenderer.ts)、[gameApp.ts](../src/app/gameApp.ts) 与 [styles.css](../src/ui/styles.css)：接入实时快照单位、弹道、掉落磁吸（`mousemove` + `click`）、护甲与破甲卸挂件/飞盔、逐行守卫飞车清场、冷却幕布与秒数、独立 `暂停/继续` 按钮、非阻塞底部暂停/失焦提示条、结算弹窗、通关写盘保护（`corrupted_fallback` 绝不自动覆盖，失败与重开不写通关）及 F3 隔离同屏预览与网格叠线。
+- 顺手修复视觉复查发现的进度条终点红旗与 `测试防线 01 · 出场 x/5` 标签微距重叠问题（`pillGap` 改为 `22`）。
+
+### 3. 实测结果与证据路径
+- **自动化检查**：`npm.cmd run check` 通过（8 个测试文件、45 项测试），含新增 [battle-session.test.ts](../tests/battle-session.test.ts)（7 项：冷却/不足/双铲/暂停布阵、失焦暂停与快速暂停恢复+帧差封顶、`BattleClock` 无上限复现、同帧破甲/死亡/拾取特效与重开清空、空波次关卡、双产费+盾龙自建阵容通关、官方空场败北与 `2303` Tick 胜利回放）。
+- **E 盘工作区外打包验证**（路径 `E:\北地之龙\验收\phase0b-client\运行包 测试`，独立 `--user-data-dir=E:\北地之龙\验收\phase0b-client\user-data`，验证后已清理多余运行包与临时目录，未改动 `0A.5 试玩版` 与 `试玩数据`）：
+  - `--smoke-check`：`SMOKE_EXIT=0`（真图 `256×256`、庭院/菜单底图 `1600×900`、缺图路径拦截失败、IPC 打包态正常、`saveStatus: "fresh"`）。
+  - `--verify-visuals`：`VISUAL_EXIT=0`，`pausedAndExclusivityOk: true`、`blurPauseOk: true`（失焦前后与重新聚焦均冻结在 `Tick: 303`）、`liveVictoryOk: true`（实机 2x 播放通关 `76.8 秒 | 5/5`，`savedClearedLevels: ["level_01_test"]`）、`restartCleanOk: true`（重开回 `资源: 150 | 守方: 0 | 攻方: 0`）。
+  - 三组窗口与缩放矩阵（`1280x720@100%` DPR `1.00`、`1024x640@100%` DPR `1.00`、`1280x800@125%` DPR `1.25`）的 `tableChecksOk`、`seamChecksOk`（`125%` 按 `±2` 逻辑像素采样）、`cornersDeployAndShovelOk`、`insufficientRuleOk`、`marginAndMenuSafeOk` 全部为 `true`。
+- **证据文件**：
+  - `E:\北地之龙\验收\phase0b-client\smoke-report.json`
+  - `E:\北地之龙\验收\phase0b-client\screenshots\verification_report.json`
+  - `E:\北地之龙\验收\phase0b-client\screenshots\00-main-menu.png` ～ `08-battle-grid-overlay.png`（已目视核查 `01`～`08`，其中 `07-f3-showcase-missing-art.png` 同屏展示真图与“灰石盾龙”缺图占位名牌与血条）
+  - 另：`1280x800@125%` 缩放与鼠标接缝由离屏 `sendInputEvent` 自动验收，实体桌面窗口的人工鼠标试玩、手感与失焦切换仍待制作人与 Codex 人工复核。失败/重开不写通关已在代码分支限制（仅 `outcome === 'won'` 触发 `recordVictoryIfAllowed`），未在 Electron 离屏脚本内另跑一局 90 秒空场失败落盘验证。

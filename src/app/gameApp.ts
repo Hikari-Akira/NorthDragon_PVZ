@@ -1,9 +1,9 @@
-import { loadBundledContent, type ContentBundle } from '@/content/registry';
 import {
-  clickCellInPreview,
-  selectCardInPreview,
-  type PreviewSessionState
-} from '@/app/previewState';
+  BattleSession,
+  DEFAULT_BATTLE_SEED
+} from '@/app/battleSession';
+import { loadBundledContent, type ContentBundle } from '@/content/registry';
+import { FIXED_TICK_RATE } from '@/core/constants';
 import {
   PvzRenderer,
   type ClonePreviewUnit,
@@ -15,14 +15,12 @@ import {
   getCardSlotRect,
   pointInRect,
   resizeCanvasToLogicalViewport,
-  resolveCardPreviewMode,
   worldToGrid,
   type GridCoord,
   type WorldPoint
 } from '@/render/viewport';
+import type { SaveLoadStatus } from '@/shared/ipc';
 import { createDefaultSaveData, type SaveData } from '@/shared/saveSchema';
-
-export type PreviewSceneMode = 'showcase' | 'empty';
 
 function escapeHtml(text: string): string {
   return text
@@ -85,55 +83,16 @@ function buildAlmanacCardsHtml(content: ContentBundle): string {
     .join('');
 }
 
-function createShowcaseDefenders(content: ContentBundle): PlacedPreviewUnit[] {
-  const units: PlacedPreviewUnit[] = [];
-  const producer = content.defenderCardById.get('amber_sprout:base');
-  const shooter = content.defenderCardById.get('demo_with_art:base');
-  const missing = content.defenderCardById.get('demo_missing_art:base');
-
-  if (producer) units.push({ row: 1, col: 1, card: producer });
-  if (shooter) units.push({ row: 2, col: 3, card: shooter });
-  if (missing) units.push({ row: 3, col: 0, card: missing });
-  return units;
-}
-
-function createShowcaseClones(content: ContentBundle): ClonePreviewUnit[] {
-  const clones: ClonePreviewUnit[] = [];
-  const scoutProto = content.clonePrototypeById.get('clone_scout_raider');
-  const northProto = content.clonePrototypeById.get('clone_northfield_base');
-  const helmEq = content.equipmentById.get('demo_helm');
-
-  if (scoutProto) {
-    clones.push({
-      row: 1,
-      worldX: 1180,
-      prototypeEntry: scoutProto
-    });
-    clones.push({
-      row: 3,
-      worldX: 1410,
-      prototypeEntry: scoutProto,
-      ...(helmEq ? { equipment: helmEq } : {})
-    });
-  } else if (northProto) {
-    clones.push({
-      row: 2,
-      worldX: 1380,
-      prototypeEntry: northProto,
-      ...(helmEq ? { equipment: helmEq } : {})
-    });
-  }
-  return clones;
-}
-
 export async function mountGameApp(root: HTMLElement): Promise<void> {
   const content = loadBundledContent();
   const defaultLevel = content.levels[0];
-  const initialResource = defaultLevel?.startingResource ?? 150;
+  if (!defaultLevel) {
+    throw new Error('未找到任何可用关卡配置');
+  }
+  const defaultLevelId = defaultLevel.id;
 
   const urlParams = new URLSearchParams(window.location.search);
-  let sceneMode: PreviewSceneMode =
-    urlParams.get('scene') === 'empty' ? 'empty' : 'showcase';
+  const startInShowcase = urlParams.get('scene') === 'showcase';
 
   root.innerHTML = `
     <div class="game-root">
@@ -141,8 +100,18 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         <canvas id="game-canvas"></canvas>
       </div>
 
+      <!-- Non-blocking tactical pause banner aligned below the 5x9 lawn -->
+      <div class="pvz-stage-overlay">
+        <div class="pvz-stage-box">
+          <div class="pvz-pause-banner wood-surface hidden" id="pause-banner">
+            <span id="pause-banner-text">已暂停 · 可布阵与撤回</span>
+            <button class="pvz-pause-resume-btn" id="btn-banner-resume" type="button">继续战斗</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Hand-painted Scene Main Menu -->
-      <section class="pvz-menu-overlay" id="menu-overlay">
+      <section class="pvz-menu-overlay${startInShowcase ? ' hidden' : ''}" id="menu-overlay">
         <div class="pvz-menu-canvas-box">
           <img
             class="pvz-menu-bg"
@@ -186,7 +155,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
           </div>
           <div class="pvz-menu-stack">
             <button class="pvz-wood-btn primary" id="btn-resume-lawn" type="button">返回庭院</button>
-            <button class="pvz-wood-btn parchment parchment-surface small" id="btn-reset-lawn" type="button">重置当前庭院</button>
+            <button class="pvz-wood-btn parchment parchment-surface small" id="btn-reset-lawn" type="button">重新开始</button>
             <button class="pvz-wood-btn parchment parchment-surface small" id="btn-pause-almanac" type="button">查看 OC 图鉴</button>
             <button class="pvz-wood-btn parchment parchment-surface small" id="btn-pause-settings" type="button">选项设置</button>
             <button class="pvz-wood-btn parchment parchment-surface small" id="btn-back-title" type="button">返回主界面</button>
@@ -214,13 +183,45 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         </div>
       </div>
 
+      <!-- Battle Result Modal (Victory / Defeat) -->
+      <div class="pvz-modal-backdrop hidden" id="modal-result">
+        <div class="pvz-wood-modal compact wood-surface">
+          <div class="pvz-modal-header">
+            <h2 id="result-title">防线大捷</h2>
+          </div>
+          <div class="pvz-result-summary">
+            <div class="pvz-result-stat parchment-surface">
+              <span class="pvz-result-stat-label">游戏耗时</span>
+              <span class="pvz-result-stat-val" id="result-time">0 秒</span>
+            </div>
+            <div class="pvz-result-stat parchment-surface">
+              <span class="pvz-result-stat-label">敌方出场</span>
+              <span class="pvz-result-stat-val" id="result-spawns">0/0</span>
+            </div>
+            <div class="pvz-result-stat parchment-surface">
+              <span class="pvz-result-stat-label">剩余资源</span>
+              <span class="pvz-result-stat-val" id="result-resource">0</span>
+            </div>
+            <div class="pvz-result-stat parchment-surface">
+              <span class="pvz-result-stat-label">剩余守卫</span>
+              <span class="pvz-result-stat-val" id="result-guards">0/5</span>
+            </div>
+          </div>
+          <p class="pvz-result-note hidden" id="result-note"></p>
+          <div class="pvz-menu-stack">
+            <button class="pvz-wood-btn primary" id="btn-result-restart" type="button">再来一局</button>
+            <button class="pvz-wood-btn parchment parchment-surface small" id="btn-result-title" type="button">返回主界面</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Hidden Developer Debug Drawer (F3) -->
       <aside class="debug-drawer hidden" id="debug-drawer">
         <div id="env-badge">运行环境检测中...</div>
         <div id="save-status">存档状态: 读取中...</div>
-        <div id="debug-coord">逻辑坐标: (--) | 网格: [--] | 预览模式: ${sceneMode}</div>
+        <div id="debug-coord">逻辑坐标: (--) | 网格: [--]</div>
         <div class="debug-drawer-actions">
-          <button id="btn-toggle-scene" type="button">切换预览: 空场 / 同屏</button>
+          <button id="btn-toggle-scene" type="button">切换模式: 实战 / 同屏预览</button>
           <button id="btn-toggle-grid" type="button">网格叠线: 关</button>
           <button id="btn-save-test" type="button">写入测试存档</button>
           <button id="btn-load-test" type="button">读取存档验证</button>
@@ -230,7 +231,6 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     </div>
   `;
 
-  // Apply wood & parchment textures via relative DOM URL so packaged file:// resolves cleanly
   root.querySelectorAll<HTMLElement>('.wood-surface').forEach((el) => {
     el.style.backgroundImage = "url('./assets/ui/wood_panel_tile.png')";
     el.style.backgroundRepeat = 'repeat';
@@ -242,10 +242,19 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   const stageWrap = root.querySelector<HTMLElement>('#stage-wrap');
   const canvas = root.querySelector<HTMLCanvasElement>('#game-canvas');
+  const pauseBanner = root.querySelector<HTMLElement>('#pause-banner');
+  const pauseBannerText = root.querySelector<HTMLElement>('#pause-banner-text');
   const menuOverlay = root.querySelector<HTMLElement>('#menu-overlay');
   const modalAlmanac = root.querySelector<HTMLElement>('#modal-almanac');
   const modalPause = root.querySelector<HTMLElement>('#modal-pause');
   const modalSettings = root.querySelector<HTMLElement>('#modal-settings');
+  const modalResult = root.querySelector<HTMLElement>('#modal-result');
+  const resultTitle = root.querySelector<HTMLElement>('#result-title');
+  const resultTime = root.querySelector<HTMLElement>('#result-time');
+  const resultSpawns = root.querySelector<HTMLElement>('#result-spawns');
+  const resultResource = root.querySelector<HTMLElement>('#result-resource');
+  const resultGuards = root.querySelector<HTMLElement>('#result-guards');
+  const resultNote = root.querySelector<HTMLElement>('#result-note');
   const debugDrawer = root.querySelector<HTMLElement>('#debug-drawer');
 
   const envBadge = root.querySelector<HTMLElement>('#env-badge');
@@ -261,10 +270,19 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   if (
     !stageWrap ||
     !canvas ||
+    !pauseBanner ||
+    !pauseBannerText ||
     !menuOverlay ||
     !modalAlmanac ||
     !modalPause ||
     !modalSettings ||
+    !modalResult ||
+    !resultTitle ||
+    !resultTime ||
+    !resultSpawns ||
+    !resultResource ||
+    !resultGuards ||
+    !resultNote ||
     !debugDrawer ||
     !envBadge ||
     !saveStatusEl ||
@@ -285,32 +303,42 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   }
 
   let currentSave: SaveData = createDefaultSaveData();
-  let speedMultiplier: 1 | 2 = 1;
+  let saveLoadStatus: SaveLoadStatus = 'fresh';
   let showDebugGrid = false;
-  let insufficientFlashUntilMs = 0;
-  let session: PreviewSessionState = {
-    resource: initialResource,
-    selectedCardId: null,
-    shovelActive: false,
-    placedUnits: sceneMode === 'empty' ? [] : createShowcaseDefenders(content),
-    insufficientCardId: null
-  };
-  let previewClones: ClonePreviewUnit[] =
-    sceneMode === 'empty' ? [] : createShowcaseClones(content);
+  let reopenPauseAfterSubModal = false;
 
-  const getCurrentPreviewMode = () => {
-    const isOccupied = hoverGrid
-      ? session.placedUnits.some(
-          (u) => u.row === hoverGrid?.row && u.col === hoverGrid?.col
-        )
-      : false;
-    return resolveCardPreviewMode({
-      selectedCardId: session.selectedCardId,
-      shovelActive: session.shovelActive,
-      hoverWorld,
-      hoverGrid,
-      isOccupied
-    });
+  const session = new BattleSession(content, defaultLevelId);
+  if (startInShowcase) {
+    session.enterPreviewShowcase();
+  }
+
+  const isAnyBlockingModalOpen = () =>
+    !menuOverlay.classList.contains('hidden') ||
+    !modalAlmanac.classList.contains('hidden') ||
+    !modalPause.classList.contains('hidden') ||
+    !modalSettings.classList.contains('hidden') ||
+    !modalResult.classList.contains('hidden');
+
+  const syncPauseBanner = () => {
+    const showBanner =
+      session.isBattlePaused && !isAnyBlockingModalOpen();
+    pauseBanner.classList.toggle('hidden', !showBanner);
+    if (!showBanner) return;
+
+    const isBlur = session.pauseReason === 'blur';
+    pauseBanner.classList.toggle('blur-alert', isBlur);
+    pauseBannerText.textContent = isBlur
+      ? '窗口已失焦，已自动暂停（可布阵 / 撤回）'
+      : '战术暂停中（可布阵 / 撤回）';
+  };
+
+  let dpr = resizeCanvasToLogicalViewport(canvas, stageWrap);
+  let hoverWorld: WorldPoint | null = null;
+  let hoverGrid: GridCoord | null = null;
+
+  const clearHover = () => {
+    hoverWorld = null;
+    hoverGrid = null;
   };
 
   const refreshDebugLine = () => {
@@ -318,28 +346,28 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       ? `(${Math.round(hoverWorld.x)}, ${Math.round(hoverWorld.y)})`
       : '(--)';
     const gridStr = hoverGrid ? `[${hoverGrid.row}, ${hoverGrid.col}]` : '[--]';
-    const previewStr = getCurrentPreviewMode();
-    debugCoordEl.textContent = `DPR: ${dpr.toFixed(2)} | 逻辑坐标: ${worldStr} | 网格: ${gridStr} | 模式: ${sceneMode} | 预览: ${previewStr} | 选中: ${session.selectedCardId ?? '无'} | 铲子: ${session.shovelActive ? '开' : '关'} | 资源: ${session.resource} | 守方: ${session.placedUnits.length} | 攻方: ${previewClones.length}`;
-  };
+    const previewStr = session.getCardPreviewMode(hoverWorld, hoverGrid);
+    const snap = session.currentSnapshot;
 
-  const applyScenePreset = (mode: PreviewSceneMode) => {
-    sceneMode = mode;
-    insufficientFlashUntilMs = 0;
-    session = {
-      resource: initialResource,
-      selectedCardId: null,
-      shovelActive: false,
-      placedUnits: mode === 'empty' ? [] : createShowcaseDefenders(content),
-      insufficientCardId: null
-    };
-    previewClones = mode === 'empty' ? [] : createShowcaseClones(content);
-    refreshDebugLine();
+    if (session.mode === 'preview') {
+      debugCoordEl.textContent = `DPR: ${dpr.toFixed(2)} | 逻辑坐标: ${worldStr} | 网格: ${gridStr} | 模式: preview | 预览: ${previewStr} | 选中: ${session.selectedCardId ?? '无'} | 铲子: ${session.shovelActive ? '开' : '关'} | 资源: ${session.previewState.resource} | 守方: ${session.previewState.placedUnits.length} | 攻方: ${session.previewClones.length}`;
+      return;
+    }
+
+    if (!snap) {
+      debugCoordEl.textContent = `DPR: ${dpr.toFixed(2)} | 逻辑坐标: ${worldStr} | 网格: ${gridStr} | 模式: title`;
+      return;
+    }
+
+    debugCoordEl.textContent = `DPR: ${dpr.toFixed(2)} | 逻辑坐标: ${worldStr} | 网格: ${gridStr} | 模式: battle | 状态: ${snap.status}(${session.pauseReason}) | Tick: ${snap.tick} | 种子: ${session.seed} | 预览: ${previewStr} | 选中: ${session.selectedCardId ?? '无'} | 铲子: ${session.shovelActive ? '开' : '关'} | 资源: ${snap.resource} | 守方: ${snap.defenders.length} | 攻方: ${snap.clones.length} | 弹道: ${snap.projectiles.length} | 掉落: ${snap.drops.length} | 出场: ${snap.spawned}/${snap.totalSpawns} | 指令: ${session.lastCommandResult}`;
   };
 
   const syncSettingsUi = () => {
     btnSettingSpeed.textContent = `${currentSave.settings.defaultSpeed}x`;
     btnSettingMute.textContent = currentSave.settings.muted ? '开启' : '关闭';
-    speedMultiplier = currentSave.settings.defaultSpeed;
+    if (!session.isBattleActive) {
+      session.setSpeed(currentSave.settings.defaultSpeed);
+    }
   };
 
   const refreshSaveInfo = async () => {
@@ -360,6 +388,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
     const loaded = await bridge.loadSave();
     currentSave = loaded.data;
+    saveLoadStatus = loaded.status;
     saveStatusEl.textContent = `存档[${loaded.status}] 已通关: ${loaded.data.clearedLevels.length} | 目录: ${loaded.saveDir}`;
     syncSettingsUi();
   };
@@ -368,24 +397,136 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     currentSave = next;
     syncSettingsUi();
     const bridge = window.desktopBridge;
-    if (!bridge) return;
+    if (!bridge) return false;
     const res = await bridge.writeSave(next);
     if (res.ok) {
       await refreshSaveInfo();
-    } else {
-      saveStatusEl.textContent = `存档写入失败: ${res.error ?? '未知错误'}`;
+      return true;
     }
+    saveStatusEl.textContent = `存档写入失败: ${res.error ?? '未知错误'}`;
+    return false;
+  };
+
+  const recordVictoryIfAllowed = async (levelId: string) => {
+    if (saveLoadStatus === 'corrupted_fallback') {
+      resultNote.textContent = '检测到异常存档文件，已按保护规则跳过自动覆盖。';
+      resultNote.classList.remove('hidden');
+      return;
+    }
+    const bridge = window.desktopBridge;
+    if (!bridge) {
+      resultNote.classList.add('hidden');
+      return;
+    }
+    if (currentSave.clearedLevels.includes(levelId)) {
+      resultNote.textContent = '该关卡已在通关记录中。';
+      resultNote.classList.remove('hidden');
+      return;
+    }
+    const ok = await persistSave({
+      ...currentSave,
+      clearedLevels: [...currentSave.clearedLevels, levelId]
+    });
+    if (ok) {
+      resultNote.textContent = '已保存本关通关记录。';
+    } else {
+      resultNote.textContent = '通关记录写入失败，原进度未被覆盖。';
+    }
+    resultNote.classList.remove('hidden');
+  };
+
+  const showResultModal = (outcome: 'won' | 'lost') => {
+    const snap = session.currentSnapshot;
+    if (!snap) return;
+    session.cancelSelection();
+    clearHover();
+    resultTitle.textContent = outcome === 'won' ? '防线大捷' : '防线失守';
+    resultTime.textContent = `${(snap.tick / FIXED_TICK_RATE).toFixed(1)} 秒`;
+    resultSpawns.textContent = `${snap.spawned}/${snap.totalSpawns}`;
+    resultResource.textContent = String(snap.resource);
+    const guardsLeft = snap.guardAvailable.filter(Boolean).length;
+    resultGuards.textContent = `${guardsLeft}/${snap.guardAvailable.length}`;
+    resultNote.classList.add('hidden');
+    modalResult.classList.remove('hidden');
+    syncPauseBanner();
+    refreshDebugLine();
+
+    if (outcome === 'won' && session.mode === 'battle') {
+      void recordVictoryIfAllowed(snap.levelId);
+    }
+  };
+
+  const startFreshBattle = () => {
+    reopenPauseAfterSubModal = false;
+    modalPause.classList.add('hidden');
+    modalAlmanac.classList.add('hidden');
+    modalSettings.classList.add('hidden');
+    modalResult.classList.add('hidden');
+    menuOverlay.classList.add('hidden');
+    session.startBattle(
+      defaultLevelId,
+      DEFAULT_BATTLE_SEED,
+      currentSave.settings.defaultSpeed
+    );
+    syncPauseBanner();
+    refreshDebugLine();
+  };
+
+  const backToTitle = () => {
+    reopenPauseAfterSubModal = false;
+    modalPause.classList.add('hidden');
+    modalAlmanac.classList.add('hidden');
+    modalSettings.classList.add('hidden');
+    modalResult.classList.add('hidden');
+    session.cancelSelection();
+    session.setPaused(true, 'menu');
+    clearHover();
+    menuOverlay.classList.remove('hidden');
+    syncPauseBanner();
+    refreshDebugLine();
+  };
+
+  const openPauseMenu = () => {
+    if (session.mode === 'battle' && session.isBattleRunning) {
+      session.setPaused(true, 'menu');
+    }
+    session.cancelSelection();
+    clearHover();
+    modalPause.classList.remove('hidden');
+    syncPauseBanner();
+    refreshDebugLine();
+  };
+
+  const resumeFromPauseMenu = () => {
+    modalPause.classList.add('hidden');
+    if (session.mode === 'battle' && !session.isBattleFinished) {
+      session.setPaused(false, 'none');
+    }
+    syncPauseBanner();
+    refreshDebugLine();
+  };
+
+  const closeSubModal = (id: 'modal-almanac' | 'modal-settings') => {
+    root.querySelector(`#${id}`)?.classList.add('hidden');
+    if (reopenPauseAfterSubModal) {
+      reopenPauseAfterSubModal = false;
+      modalPause.classList.remove('hidden');
+    }
+    syncPauseBanner();
+    refreshDebugLine();
   };
 
   await refreshSaveInfo();
 
   root.querySelector('#btn-start-lawn')?.addEventListener('click', () => {
-    menuOverlay.classList.add('hidden');
+    startFreshBattle();
   });
   root.querySelector('#btn-open-almanac')?.addEventListener('click', () => {
+    reopenPauseAfterSubModal = false;
     modalAlmanac.classList.remove('hidden');
   });
   root.querySelector('#btn-open-settings')?.addEventListener('click', () => {
+    reopenPauseAfterSubModal = false;
     modalSettings.classList.remove('hidden');
   });
   root.querySelector('#btn-close-debug')?.addEventListener('click', () => {
@@ -393,7 +534,15 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   });
 
   btnToggleScene.addEventListener('click', () => {
-    applyScenePreset(sceneMode === 'empty' ? 'showcase' : 'empty');
+    if (session.mode === 'preview') {
+      startFreshBattle();
+    } else {
+      modalResult.classList.add('hidden');
+      menuOverlay.classList.add('hidden');
+      session.enterPreviewShowcase();
+      syncPauseBanner();
+      refreshDebugLine();
+    }
   });
 
   btnToggleGrid.addEventListener('click', () => {
@@ -401,33 +550,48 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     btnToggleGrid.textContent = `网格叠线: ${showDebugGrid ? '开' : '关'}`;
   });
 
+  root.querySelector('#btn-banner-resume')?.addEventListener('click', () => {
+    if (session.isBattlePaused) {
+      session.setPaused(false, 'none');
+      syncPauseBanner();
+      refreshDebugLine();
+    }
+  });
+
   root.querySelector('#btn-resume-lawn')?.addEventListener('click', () => {
-    modalPause.classList.add('hidden');
+    resumeFromPauseMenu();
   });
   root.querySelector('#btn-reset-lawn')?.addEventListener('click', () => {
-    applyScenePreset(sceneMode);
-    modalPause.classList.add('hidden');
+    startFreshBattle();
   });
   root.querySelector('#btn-pause-almanac')?.addEventListener('click', () => {
+    reopenPauseAfterSubModal = true;
     modalPause.classList.add('hidden');
     modalAlmanac.classList.remove('hidden');
   });
   root.querySelector('#btn-pause-settings')?.addEventListener('click', () => {
+    reopenPauseAfterSubModal = true;
     modalPause.classList.add('hidden');
     modalSettings.classList.remove('hidden');
   });
   root.querySelector('#btn-back-title')?.addEventListener('click', () => {
-    modalPause.classList.add('hidden');
-    menuOverlay.classList.remove('hidden');
-    session = { ...session, selectedCardId: null, shovelActive: false };
-    refreshDebugLine();
+    backToTitle();
+  });
+
+  root.querySelector('#btn-result-restart')?.addEventListener('click', () => {
+    startFreshBattle();
+  });
+  root.querySelector('#btn-result-title')?.addEventListener('click', () => {
+    backToTitle();
   });
 
   root.querySelectorAll<HTMLButtonElement>('[data-close]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const targetId = btn.dataset['close'];
-      if (targetId) {
-        root.querySelector(`#${targetId}`)?.classList.add('hidden');
+      if (targetId === 'modal-pause') {
+        resumeFromPauseMenu();
+      } else if (targetId === 'modal-almanac' || targetId === 'modal-settings') {
+        closeSubModal(targetId);
       }
     });
   });
@@ -448,9 +612,9 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   });
 
   btnSave.addEventListener('click', () => {
-    const nextCleared = currentSave.clearedLevels.includes('level_01_test')
+    const nextCleared = currentSave.clearedLevels.includes(defaultLevelId)
       ? currentSave.clearedLevels
-      : [...currentSave.clearedLevels, 'level_01_test'];
+      : [...currentSave.clearedLevels, defaultLevelId];
     void persistSave({
       ...currentSave,
       clearedLevels: nextCleared
@@ -461,62 +625,106 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     void refreshSaveInfo();
   });
 
-  window.addEventListener('keydown', (ev) => {
-    if (ev.key === 'F3') {
-      ev.preventDefault();
-      debugDrawer.classList.toggle('hidden');
-    } else if (ev.key === 'Escape') {
-      session = { ...session, selectedCardId: null, shovelActive: false };
+  window.addEventListener('blur', () => {
+    if (session.handleWindowBlur()) {
+      syncPauseBanner();
       refreshDebugLine();
     }
   });
 
-  let dpr = resizeCanvasToLogicalViewport(canvas, stageWrap);
-  let hoverWorld: WorldPoint | null = null;
-  let hoverGrid: GridCoord | null = null;
-  refreshDebugLine();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && session.handleWindowBlur()) {
+      syncPauseBanner();
+      refreshDebugLine();
+    }
+  });
+
+  window.addEventListener('keydown', (ev) => {
+    if (ev.key === 'F3') {
+      ev.preventDefault();
+      debugDrawer.classList.toggle('hidden');
+      return;
+    }
+    if (ev.key === 'Escape') {
+      if (!modalAlmanac.classList.contains('hidden')) {
+        closeSubModal('modal-almanac');
+      } else if (!modalSettings.classList.contains('hidden')) {
+        closeSubModal('modal-settings');
+      } else if (!modalPause.classList.contains('hidden')) {
+        resumeFromPauseMenu();
+      } else if (!isAnyBlockingModalOpen()) {
+        session.cancelSelection();
+        refreshDebugLine();
+      }
+      return;
+    }
+    if (
+      (ev.key === ' ' || ev.key.toLowerCase() === 'p') &&
+      session.mode === 'battle' &&
+      !session.isBattleFinished &&
+      !isAnyBlockingModalOpen()
+    ) {
+      ev.preventDefault();
+      const willPause = !session.isBattlePaused;
+      session.setPaused(willPause, willPause ? 'manual' : 'none');
+      syncPauseBanner();
+      refreshDebugLine();
+    }
+  });
 
   const updatePointer = (clientX: number, clientY: number) => {
     hoverWorld = clientToWorld(canvas, clientX, clientY);
     hoverGrid = hoverWorld ? worldToGrid(hoverWorld) : null;
-    refreshDebugLine();
   };
 
   canvas.addEventListener('mousemove', (ev) => {
+    if (isAnyBlockingModalOpen()) return;
     updatePointer(ev.clientX, ev.clientY);
+    if (hoverWorld && session.isBattleRunning) {
+      session.collectAt(hoverWorld.x, hoverWorld.y);
+    }
+    refreshDebugLine();
   });
 
   canvas.addEventListener('mouseleave', () => {
-    hoverWorld = null;
-    hoverGrid = null;
+    clearHover();
     refreshDebugLine();
   });
 
   canvas.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
-    session = { ...session, selectedCardId: null, shovelActive: false };
+    if (isAnyBlockingModalOpen()) return;
+    session.cancelSelection();
     refreshDebugLine();
   });
 
   canvas.addEventListener('click', (ev) => {
+    if (isAnyBlockingModalOpen()) return;
     updatePointer(ev.clientX, ev.clientY);
     if (!hoverWorld) return;
+    const nowMs = performance.now();
 
     if (pointInRect(hoverWorld, HUD_LAYOUT.menuButton)) {
-      modalPause.classList.remove('hidden');
+      openPauseMenu();
+      return;
+    }
+    if (pointInRect(hoverWorld, HUD_LAYOUT.pauseButton)) {
+      if (session.mode === 'battle' && !session.isBattleFinished) {
+        const willPause = !session.isBattlePaused;
+        session.setPaused(willPause, willPause ? 'manual' : 'none');
+        syncPauseBanner();
+        refreshDebugLine();
+      }
       return;
     }
     if (pointInRect(hoverWorld, HUD_LAYOUT.speedButton)) {
-      speedMultiplier = speedMultiplier === 1 ? 2 : 1;
+      session.toggleSpeed();
+      refreshDebugLine();
       return;
     }
 
     if (pointInRect(hoverWorld, HUD_LAYOUT.shovelSlot)) {
-      session = {
-        ...session,
-        shovelActive: !session.shovelActive,
-        selectedCardId: null
-      };
+      session.toggleShovel();
       refreshDebugLine();
       return;
     }
@@ -525,23 +733,20 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       const card = content.defenderCards[i];
       if (!card) continue;
       if (pointInRect(hoverWorld, getCardSlotRect(i))) {
-        const nextSession = selectCardInPreview(session, card);
-        if (
-          nextSession.insufficientCardId &&
-          nextSession.insufficientCardId === card.cardId
-        ) {
-          insufficientFlashUntilMs = performance.now() + 450;
-        }
-        session = nextSession;
+        session.selectCard(card.cardId, nowMs);
         refreshDebugLine();
         return;
       }
     }
 
-    if (hoverGrid) {
-      session = clickCellInPreview(session, hoverGrid, (cardId) =>
-        content.defenderCardById.get(cardId)
-      );
+    if (hoverGrid && (session.shovelActive || session.selectedCardId)) {
+      session.clickCell(hoverGrid.row, hoverGrid.col, nowMs);
+      refreshDebugLine();
+      return;
+    }
+
+    if (session.isBattleRunning) {
+      session.collectAt(hoverWorld.x, hoverWorld.y);
       refreshDebugLine();
     }
   });
@@ -553,31 +758,108 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   resizeObserver.observe(stageWrap);
 
   const renderer = new PvzRenderer();
-  const startTime = performance.now();
+  const previewStartTime = performance.now();
+  refreshDebugLine();
 
   const frame = (now: number) => {
-    const timeSec = ((now - startTime) / 1000) * speedMultiplier;
-    const flashRemaining = Math.max(0, insufficientFlashUntilMs - now);
-    const insufficientPulse = flashRemaining > 0 ? flashRemaining / 450 : 0;
+    const { snapshot, justFinished } = session.advanceFrame(now);
+    if (justFinished) {
+      showResultModal(justFinished);
+    }
 
-    renderer.render(ctx, dpr, {
-      timeSec,
-      content,
-      resource: session.resource,
-      speedMultiplier,
-      selectedCardId: session.selectedCardId,
-      shovelActive: session.shovelActive,
-      placedUnits: session.placedUnits,
-      previewClones,
-      hoverWorld,
-      hoverGrid,
-      waveProgress: sceneMode === 'empty' ? 0.05 : 0.34,
-      levelName: defaultLevel?.name ?? '测试防线 01',
-      showDebugGrid,
-      insufficientCardId:
-        insufficientPulse > 0 ? session.insufficientCardId : null,
-      insufficientPulse
-    });
+    const feedback = session.getFeedbackPulse(now);
+    const activeHoverWorld = isAnyBlockingModalOpen() ? null : hoverWorld;
+    const activeHoverGrid = isAnyBlockingModalOpen() ? null : hoverGrid;
+
+    if (session.mode === 'preview' || !snapshot) {
+      const timeSec =
+        ((now - previewStartTime) / 1000) * session.speedMultiplier;
+      renderer.render(ctx, dpr, {
+        timeSec,
+        content,
+        resource: session.previewState.resource,
+        speedMultiplier: session.speedMultiplier,
+        selectedCardId: session.selectedCardId,
+        shovelActive: session.shovelActive,
+        placedUnits: session.previewState.placedUnits,
+        previewClones: session.previewClones,
+        hoverWorld: activeHoverWorld,
+        hoverGrid: activeHoverGrid,
+        waveProgress: 0.34,
+        levelName: defaultLevel.name,
+        showDebugGrid,
+        feedbackCardId: feedback.cardId,
+        feedbackKind: feedback.kind,
+        feedbackPulse: feedback.pulse
+      });
+    } else {
+      const placedUnits: PlacedPreviewUnit[] = [];
+      for (const def of snapshot.defenders) {
+        const card = content.defenderCardById.get(def.cardId);
+        if (!card) continue;
+        placedUnits.push({
+          unitId: def.id,
+          row: def.row,
+          col: def.col,
+          card,
+          hp: def.hp,
+          maxHp: card.form.maxHp
+        });
+      }
+
+      const liveClones: ClonePreviewUnit[] = [];
+      for (const clone of snapshot.clones) {
+        const protoEntry = content.clonePrototypeById.get(clone.prototypeId);
+        if (!protoEntry) continue;
+        const eq = clone.equipmentId
+          ? content.equipmentById.get(clone.equipmentId)
+          : undefined;
+        liveClones.push({
+          unitId: clone.id,
+          row: clone.row,
+          worldX: clone.x,
+          prototypeEntry: protoEntry,
+          ...(eq ? { equipment: eq } : {}),
+          hp: clone.hp,
+          maxHp: protoEntry.prototype.baseHp,
+          ...(eq ? { armorHp: clone.armorHp, maxArmorHp: eq.armorHp } : {})
+        });
+      }
+
+      const waveProgress =
+        snapshot.totalSpawns > 0 ? snapshot.spawned / snapshot.totalSpawns : 1;
+
+      renderer.render(ctx, dpr, {
+        timeSec: snapshot.tick / FIXED_TICK_RATE,
+        content,
+        resource: snapshot.resource,
+        speedMultiplier: session.speedMultiplier,
+        selectedCardId: session.selectedCardId,
+        shovelActive: session.shovelActive,
+        placedUnits,
+        previewClones: liveClones,
+        hoverWorld: activeHoverWorld,
+        hoverGrid: activeHoverGrid,
+        waveProgress,
+        levelName: defaultLevel.name,
+        showDebugGrid,
+        isPaused: snapshot.status === 'paused',
+        cooldownTicks: snapshot.cooldownTicks,
+        feedbackCardId: feedback.cardId,
+        feedbackKind: feedback.kind,
+        feedbackPulse: feedback.pulse,
+        projectiles: snapshot.projectiles,
+        drops: snapshot.drops,
+        guardAvailable: snapshot.guardAvailable,
+        spawnedCount: snapshot.spawned,
+        totalSpawns: snapshot.totalSpawns,
+        showWaveCount: true,
+        battleTick: snapshot.tick,
+        effects: session.effects
+      });
+    }
+
+    refreshDebugLine();
     requestAnimationFrame(frame);
   };
 

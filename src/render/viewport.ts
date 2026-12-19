@@ -28,6 +28,7 @@ export const HUD_LAYOUT = {
   cardHeight: 98,
   cardGap: 7,
   shovelSlot: { x: 890, y: 16, w: 96, h: 104 } satisfies Rect,
+  pauseButton: { x: 1184, y: 18, w: 118, h: 48 } satisfies Rect,
   speedButton: { x: 1316, y: 18, w: 120, h: 48 } satisfies Rect,
   menuButton: { x: 1450, y: 18, w: 126, h: 48 } satisfies Rect
 } as const;

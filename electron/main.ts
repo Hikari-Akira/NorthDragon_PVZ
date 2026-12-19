@@ -124,62 +124,196 @@ async function runVisualVerification(
 
   await delay(900);
 
-  // 1. Main menu screenshot & enter battlefield
+  // 1. Main menu screenshot & enter live empty battlefield
   await saveShot('00-main-menu.png');
   await win.webContents.executeJavaScript(
     `document.getElementById('btn-start-lawn').click()`
   );
-  await delay(450);
+  await delay(250);
+  const battleStartDebug = await readDebug();
+  await saveShot('01-battle-start-empty.png');
 
-  // 2. Normal showcase screenshot (no debug overlay)
-  await saveShot('01-normal-showcase.png');
-
-  // Switch to empty battlefield for seam overlay & interaction screenshots
-  await win.webContents.executeJavaScript(
-    `document.getElementById('btn-toggle-scene').click()`
-  );
+  // 2. Tactical pause + 0A.5 exclusivity / cooldown / double-shovel checks inside real live battle
+  await clickWorld(1243, 42); // HUD Pause button
   await delay(150);
+  const pausedBeforeDebug = await readDebug();
+  const pauseBannerVisible = (await win.webContents.executeJavaScript(
+    `!document.getElementById('pause-banner').classList.contains('hidden')`
+  )) as boolean;
 
-  // 3. Empty battlefield clean screenshot
-  await saveShot('02-empty-clean.png');
+  // Unaffordable 200 clears prior 50 selection
+  await clickWorld(188, 69); // Amber (50)
+  await clickWorld(275, 69); // Blocker (200) -> insufficient
+  await clickWorld(731, 490);
+  const pausedInsufficientDebug = await readDebug();
 
-  // 4. Empty battlefield WITH F3 5x9 grid overlay for all 45 cell seam check
-  await win.webContents.executeJavaScript(
-    `document.getElementById('btn-toggle-grid').click()`
-  );
-  await saveShot('03-empty-grid-overlay.png');
-  await win.webContents.executeJavaScript(
-    `document.getElementById('btn-toggle-grid').click()`
-  );
-
-  // 5. Edge hover preview (select 50-cost amber card, hover (731, 490) near Row 3 Col 5 left edge)
+  // Edge hover preview at (731, 490) -> snapped [2, 4] ghost only
   await clickWorld(188, 69);
   await moveWorld(731, 490);
   const edgeHoverDebug = await readDebug();
-  await saveShot('04-edge-hover-preview.png');
+  await saveShot('02-paused-edge-preview.png');
 
-  // 6. Same-point deploy at (731, 490) -> verify unit snaps onto [2, 4] and resource=100
+  // Same-point deploy while paused -> tick stays frozen, resource drops 150 -> 100
   await clickWorld(731, 490);
   const samePointDeployDebug = await readDebug();
-  await saveShot('05-same-point-deploy-731-490.png');
 
-  // 7. Hover occupied [2, 4] with selected card -> blocked only, no ghost/cursor duplicate
-  await clickWorld(188, 69);
+  // Re-click cooling-down card clears selection and reports cooldown
+  await clickWorld(362, 69); // Star (100)
+  await clickWorld(188, 69); // Amber (50, on cooldown)
+  const cooldownRejectDebug = await readDebug();
+
+  // Occupied cell blocked preview with Star (100)
+  await clickWorld(362, 69);
   await moveWorld(781, 490);
   const occupiedHoverDebug = await readDebug();
-  await saveShot('06-occupied-cell-blocked.png');
 
-  // 8. Move outside 5x9 grid onto right road (1440, 490) -> restores held cursor icon
+  // Outside grid cursor preview
   await moveWorld(1440, 490);
   const outsideGridDebug = await readDebug();
-  await saveShot('07-outside-grid-cursor.png');
 
-  // Right-click cancel -> no ghost/cursor remains
+  // Right-click cancel -> zero residue
   const outPt = await toClientDipPoint(1440, 490);
   await clickDip(outPt.x, outPt.y, 'right');
   const afterCancelDebug = await readDebug();
 
-  // Multi-window-size & 125% zoom regression checks
+  // Double shovel withdraw refunds 50% exactly once (100 -> 125 -> 125)
+  await clickWorld(938, 68);
+  await clickWorld(781, 490);
+  const afterFirstShovelDebug = await readDebug();
+  await clickWorld(938, 68);
+  await clickWorld(781, 490);
+  const afterSecondShovelDebug = await readDebug();
+  const pausedAfterWaitDebug = await readDebug();
+
+  // 3. Full live level_01_test victory playback at 2x speed with blur auto-pause check
+  await win.webContents.executeJavaScript(
+    `document.getElementById('btn-reset-lawn').click()`
+  );
+  await delay(150);
+  await clickWorld(1376, 42); // Speed 2x
+  await clickWorld(188, 69); // Amber (50) -> [0, 0]
+  await clickWorld(309, 226);
+  await clickWorld(362, 69); // Star (100) -> [2, 0]
+  await clickWorld(309, 490);
+
+  const readTick = async () => {
+    const txt = await readDebug();
+    const match = /Tick:\s*(\d+)/.exec(txt);
+    return match ? Number(match[1]) : -1;
+  };
+
+  const waitForTick = async (targetTick: number, maxWaitMs: number) => {
+    const deadline = Date.now() + maxWaitMs;
+    while (Date.now() < deadline) {
+      const t = await readTick();
+      if (t >= targetTick) return t;
+      const modalOpen = (await win.webContents.executeJavaScript(
+        `!document.getElementById('modal-result').classList.contains('hidden')`
+      )) as boolean;
+      if (modalOpen) return t;
+      await delay(120);
+    }
+    return await readTick();
+  };
+
+  // Wait for first armored wave + shots flying
+  await waitForTick(240, 12000);
+  await saveShot('03-live-combat-early.png');
+
+  // Test blur auto-pause and no auto-resume on focus
+  await win.webContents.executeJavaScript(`window.dispatchEvent(new Event('blur'))`);
+  await delay(160);
+  const blurTickBefore = await readTick();
+  const blurBannerText = (await win.webContents.executeJavaScript(
+    `document.getElementById('pause-banner-text').textContent`
+  )) as string;
+  await saveShot('04-blur-auto-paused.png');
+  await delay(600);
+  const blurTickAfterWait = await readTick();
+  await win.webContents.executeJavaScript(`window.dispatchEvent(new Event('focus'))`);
+  await delay(300);
+  const blurTickAfterFocus = await readTick();
+  const blurPauseOk =
+    blurBannerText.includes('失焦') &&
+    blurTickBefore >= 0 &&
+    blurTickBefore === blurTickAfterWait &&
+    blurTickBefore === blurTickAfterFocus;
+
+  // Resume manually via banner button
+  await win.webContents.executeJavaScript(
+    `document.getElementById('btn-banner-resume').click()`
+  );
+
+  // Deploy at ~27s and ~43s using the real HUD cards & canvas coordinates
+  await waitForTick(810, 22000);
+  await saveShot('05-live-combat-mid.png');
+  await clickWorld(362, 69); // Star -> [1, 0]
+  await clickWorld(309, 358);
+  const deploy27Debug = await readDebug();
+
+  await waitForTick(1290, 22000);
+  await clickWorld(362, 69); // Star -> [3, 0]
+  await clickWorld(309, 622);
+  const deploy43Debug = await readDebug();
+
+  // Wait for victory modal
+  const victoryDeadline = Date.now() + 35000;
+  let victoryVisible = false;
+  while (Date.now() < victoryDeadline) {
+    victoryVisible = (await win.webContents.executeJavaScript(
+      `!document.getElementById('modal-result').classList.contains('hidden')`
+    )) as boolean;
+    if (victoryVisible) break;
+    await delay(200);
+  }
+  await delay(300);
+  const resultTitleText = (await win.webContents.executeJavaScript(
+    `document.getElementById('result-title').textContent`
+  )) as string;
+  const resultSummaryText = (await win.webContents.executeJavaScript(
+    `document.getElementById('result-time').textContent + ' | ' + document.getElementById('result-spawns').textContent`
+  )) as string;
+  await saveShot('06-victory-modal.png');
+
+  // Verify restart clears state cleanly
+  await win.webContents.executeJavaScript(
+    `document.getElementById('btn-result-restart').click()`
+  );
+  await delay(200);
+  const afterRestartDebug = await readDebug();
+  const restartCleanOk =
+    afterRestartDebug.includes('模式: battle') &&
+    afterRestartDebug.includes('守方: 0') &&
+    afterRestartDebug.includes('攻方: 0') &&
+    afterRestartDebug.includes('资源: 150');
+
+  // Verify F3 isolated showcase shows real artwork AND missing-art placeholder with name & HP bar
+  await win.webContents.executeJavaScript(
+    `document.getElementById('btn-toggle-scene').click()`
+  );
+  await delay(350);
+  await saveShot('07-f3-showcase-missing-art.png');
+
+  // Switch back to live empty battle + toggle F3 grid overlay
+  await win.webContents.executeJavaScript(
+    `document.getElementById('btn-toggle-scene').click()`
+  );
+  await delay(200);
+  await clickWorld(1243, 42); // Pause for static grid overlay shot
+  await win.webContents.executeJavaScript(
+    `document.getElementById('btn-toggle-grid').click()`
+  );
+  await saveShot('08-battle-grid-overlay.png');
+  await win.webContents.executeJavaScript(
+    `document.getElementById('btn-toggle-grid').click()`
+  );
+
+  // Verify saved clearedLevels on disk inside isolated userData
+  const savedAfterWin = loadSaveFromDir(getSaveDir());
+  const victorySavedOk =
+    savedAfterWin.data.clearedLevels.includes('level_01_test');
+
+  // Multi-window-size & 125% zoom regression checks inside live tactically paused battle
   const configs = [
     { w: 1280, h: 720, zoom: 1.0, label: '1280x720@100%' },
     { w: 1024, h: 640, zoom: 1.0, label: '1024x640@100%' },
@@ -232,12 +366,18 @@ async function runVisualVerification(
     win.webContents.setZoomFactor(cfg.zoom);
     await delay(350);
 
-    await win.webContents.executeJavaScript(
-      `document.getElementById('btn-reset-lawn').click()`
-    );
-    await delay(150);
+    const resetPaused = async () => {
+      await win.webContents.executeJavaScript(
+        `document.getElementById('btn-reset-lawn').click()`
+      );
+      await delay(100);
+      await clickWorld(1243, 42); // Pause immediately at Tick 0
+      await delay(80);
+    };
 
-    // A. Insufficient resource rule: 150 -> click 50 -> click 200 -> click empty (2,4) -> stays 150 & 0 units!
+    await resetPaused();
+
+    // A. Insufficient resource rule: 150 -> click 50 -> click 200 -> click empty (2,4) -> stays 150 & 0 units
     await clickWorld(188, 69);
     await clickWorld(275, 69);
     await clickWorld(781, 490);
@@ -261,11 +401,7 @@ async function runVisualVerification(
       afterShovelBack.includes('资源: 125') &&
       afterShovelBack.includes('守方: 0');
 
-    // Reset clean to 150 for margin + corner/seam checks
-    await win.webContents.executeJavaScript(
-      `document.getElementById('btn-reset-lawn').click()`
-    );
-    await delay(120);
+    await resetPaused();
 
     // B. Margin & Menu safety
     await clickWorld(188, 69);
@@ -285,7 +421,8 @@ async function runVisualVerification(
       afterMenuTxt.includes('资源: 150') &&
       afterMenuTxt.includes('守方: 0');
 
-    // Cancel leftover selection before corner deployment checks
+    // Pause again after resume button closed pause modal
+    await clickWorld(1243, 42);
     const escPt = await toClientDipPoint(1100, 50);
     await clickDip(escPt.x, escPt.y, 'right');
 
@@ -310,7 +447,7 @@ async function runVisualVerification(
       }
     }
 
-    // D. Deploy & shovel at corners + center (deploy 3 at a time within 150 resource, then shovel back)
+    // D. Deploy & shovel at corners + center
     let cornersOk = true;
     for (const [r, c] of cornersAndCenter) {
       const cx = 250 + (c + 0.5) * 118;
@@ -329,11 +466,7 @@ async function runVisualVerification(
         cornersOk = false;
         log(`${cfg.label} failed shovel at [${r},${c}] got: ${removedTxt}`);
       }
-      // Reset resource to 150 for next corner
-      await win.webContents.executeJavaScript(
-        `document.getElementById('btn-reset-lawn').click()`
-      );
-      await delay(80);
+      await resetPaused();
     }
 
     const dprVal = (await win.webContents.executeJavaScript(
@@ -351,22 +484,63 @@ async function runVisualVerification(
     });
   }
 
-  const previewExclusivityOk =
+  const parseField = (txt: string, label: string) => {
+    const match = new RegExp(`${label}:\\s*(\\d+)`).exec(txt);
+    return match ? Number(match[1]) : -1;
+  };
+  const pausedTick = parseField(pausedBeforeDebug, 'Tick');
+  const pausedResource = parseField(pausedBeforeDebug, '资源');
+
+  const pausedAndExclusivityOk =
+    battleStartDebug.includes('模式: battle') &&
+    battleStartDebug.includes('守方: 0') &&
+    battleStartDebug.includes('出场: 0/5') &&
+    pauseBannerVisible &&
+    pausedTick >= 0 &&
+    pausedBeforeDebug.includes('状态: paused(manual)') &&
+    pausedInsufficientDebug.includes('选中: 无') &&
+    parseField(pausedInsufficientDebug, '资源') === pausedResource &&
     edgeHoverDebug.includes('网格: [2, 4]') &&
     edgeHoverDebug.includes('预览: grid-ghost') &&
     samePointDeployDebug.includes('守方: 1') &&
-    samePointDeployDebug.includes('资源: 100') &&
+    parseField(samePointDeployDebug, '资源') === pausedResource - 50 &&
+    cooldownRejectDebug.includes('指令: cooldown') &&
+    cooldownRejectDebug.includes('选中: 无') &&
     occupiedHoverDebug.includes('预览: grid-blocked') &&
     outsideGridDebug.includes('预览: cursor-held') &&
-    afterCancelDebug.includes('预览: none');
+    afterCancelDebug.includes('预览: none') &&
+    parseField(afterFirstShovelDebug, '资源') === pausedResource - 25 &&
+    parseField(afterSecondShovelDebug, '资源') === pausedResource - 25 &&
+    afterSecondShovelDebug.includes('指令: empty') &&
+    parseField(pausedAfterWaitDebug, 'Tick') === pausedTick;
+
+  const liveVictoryOk =
+    victoryVisible && resultTitleText === '防线大捷' && victorySavedOk;
 
   const report = {
-    previewExclusivityOk,
+    pausedAndExclusivityOk,
+    blurPauseOk,
+    liveVictoryOk,
+    victorySavedOk,
+    restartCleanOk,
+    resultTitleText,
+    resultSummaryText,
+    savedClearedLevels: savedAfterWin.data.clearedLevels,
+    battleStartDebug,
     edgeHoverDebug,
     samePointDeployDebug,
+    cooldownRejectDebug,
     occupiedHoverDebug,
     outsideGridDebug,
     afterCancelDebug,
+    afterFirstShovelDebug,
+    afterSecondShovelDebug,
+    blurTickBefore,
+    blurTickAfterWait,
+    blurTickAfterFocus,
+    deploy27Debug,
+    deploy43Debug,
+    afterRestartDebug,
     matrixResults
   };
   fs.writeFileSync(
@@ -376,7 +550,10 @@ async function runVisualVerification(
   );
 
   return (
-    previewExclusivityOk &&
+    pausedAndExclusivityOk &&
+    blurPauseOk &&
+    liveVictoryOk &&
+    restartCleanOk &&
     matrixResults.every(
       (m) =>
         m.tableChecksOk &&
