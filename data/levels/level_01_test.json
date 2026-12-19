@@ -22,6 +22,17 @@
       "lane": 3,
       "prototypeId": "clone_scout_raider",
       "equipmentId": "demo_helm"
+    },
+    {
+      "timeSec": 45,
+      "lane": 1,
+      "prototypeId": "clone_scout_raider"
+    },
+    {
+      "timeSec": 52,
+      "lane": 2,
+      "prototypeId": "clone_northfield_base",
+      "equipmentId": "demo_helm"
     }
   ]
 }

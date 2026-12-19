@@ -1,4 +1,6 @@
-import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '@/core/constants';
+import { DEFAULT_GRID_LAYOUT, LOGICAL_HEIGHT, LOGICAL_WIDTH } from '@/core/constants';
+
+export { DEFAULT_GRID_LAYOUT };
 
 export interface GridLayout {
   originX: number;
@@ -15,15 +17,6 @@ export interface Rect {
   w: number;
   h: number;
 }
-
-export const DEFAULT_GRID_LAYOUT: GridLayout = {
-  originX: 250,
-  originY: 160,
-  cellWidth: 118,
-  cellHeight: 132,
-  rows: 5,
-  cols: 9
-};
 
 export const HUD_LAYOUT = {
   seedBank: { x: 24, y: 12, w: 856, h: 114 } satisfies Rect,

@@ -23,16 +23,36 @@ export const DefenderArchetypeSchema = z.enum([
   'blocker'
 ]);
 
-export const DefenderFormSchema = z.object({
+const formBase = z.object({
   formId: StableIdSchema,
   formName: z.string().min(1),
-  archetype: DefenderArchetypeSchema,
   cost: z.number().int().min(0),
   cooldownSec: z.number().min(0),
   maxHp: z.number().positive(),
-  params: z.record(z.string(), z.unknown()),
   customHookId: StableIdSchema.optional()
 });
+
+export const DefenderFormSchema = z.discriminatedUnion('archetype', [
+  formBase.extend({
+    archetype: z.literal('producer'),
+    params: z.strictObject({
+      produceAmount: z.number().positive(),
+      produceIntervalSec: z.number().positive()
+    })
+  }),
+  formBase.extend({
+    archetype: z.literal('shooter'),
+    params: z.strictObject({
+      damage: z.number().positive(),
+      attackIntervalSec: z.number().positive(),
+      projectileSpeed: z.number().positive()
+    })
+  }),
+  formBase.extend({
+    archetype: z.literal('blocker'),
+    params: z.strictObject({})
+  })
+]);
 
 export const ClonePrototypeSchema = z.object({
   prototypeId: StableIdSchema,

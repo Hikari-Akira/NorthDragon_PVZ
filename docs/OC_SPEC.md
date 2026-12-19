@@ -16,7 +16,7 @@
 
 ## 1. OC 配置 (`data/ocs/*.json`)
 
-### 字段说明（Phase 0A 基线）
+### 字段说明（Phase 0B）
 - `id` *(string, 必填)*：永久 OC ID，必须全局唯一且建议与文件名一致。
 - `name` *(string, 必填)*：游戏内展示名称。
 - `author` *(string, 可选)*：OC 创作者/群友昵称。
@@ -30,7 +30,7 @@
   - `cost` *(number)*：部署所需资源。
   - `cooldownSec` *(number)*：卡槽冷却秒数。
   - `maxHp` *(number)*：生命上限。
-  - `params` *(object)*：模板参数（不同模板对应不同字段，Phase 0B 随战斗核心细化）。
+  - `params` *(object)*：严格按下表填写，缺少或多写字段都会在加载时报错。
   - `customHookId` *(string, 可选)*：已注册的特殊机制 Hook ID（禁止写代码片段）。
 - `clonePrototype` *(object, 可选)*：仅当该 OC 也作为敌方复制体原型时填写：
   - `prototypeId` *(string, 必填)*：复制体原型永久 ID。
@@ -40,6 +40,14 @@
   - `attackDamage` *(number)*：啃食/攻击伤害。
   - `attackIntervalSec` *(number)*：攻击间隔秒数。
   - `artwork` *(string, 可选)*：敌方专用贴图路径；不填时沿用 OC 的 `artwork`。
+
+| 模板 | `params` 示例 | 规则 |
+| --- | --- | --- |
+| `producer` | `{"produceAmount":25,"produceIntervalSec":8}` | 两项均为正数。部署后等待完整周期才产出第一份资源。 |
+| `shooter` | `{"damage":20,"attackIntervalSec":1.4,"projectileSpeed":420}` | 三项均为正数。弹速单位为逻辑像素/秒，弹道向右命中同行首个目标。 |
+| `blocker` | `{}` | 用形态的 `maxHp` 提供阻挡，无主动技能。 |
+
+所有守方都能阻挡。卡牌通过 `ocId:formId` 共享冷却。部署立即扣费，主动撤回返还实付费用的一半并向下取整，撤回不重置冷却。被击倒无退款。当前没有已注册的 Hook。
 
 ---
 
@@ -52,7 +60,7 @@
 - `attackMultiplier` *(number, > 0)*：穿戴时的攻击倍率（破甲后立即移除）。
 - `overlayColor` *(string, 必填)*：占位与挂件区分色。
 - `icon` *(string, 可选)*：挂件相对路径（如 `./assets/equipment/bucket.png`）。
-- `breakRewardResource` *(number, >= 0, 可选)*：首次破甲时掉落的额外资源。
+- `breakRewardResource` *(number, >= 0, 可选)*：首次破甲时掉落的额外资源。破甲时立即移除全部装备倍率，剩余伤害落到本体。守卫清行不触发破甲。
 
 ---
 
@@ -62,5 +70,11 @@
 - `name` *(string, 必填)*：关卡名称。
 - `rows` *(number, 默认 5)*、`cols` *(number, 默认 9)*：棋盘行列数。
 - `startingResource` *(number)*：初始资源。
-- `ambientGainPerSec` *(number)*：微弱基础自动回费速度（防卡死）。
-- `waves` *(array)*：波次与刷怪序列（将在 Phase 0B 细化具体字段）。
+- `ambientGainPerSec` *(number, >= 0)*：按累计游戏时间计算基础收入，满一单位自动到账。
+- `waves` *(array)*：每项生成一个复制体。按时间升序执行，同一 Tick 按文件顺序生成。关卡可参考 [level_01_test.json](../data/levels/level_01_test.json)。
+  - `timeSec` 为从开局算起的非负秒数，0 表示开局即出现。
+  - `lane` 为从 0 开始的行号，当前庭院 0～4 从上到下。
+  - `prototypeId` 必须指向一个 OC 的复制体原型。
+  - `equipmentId` 仅填写一件已有装备的 ID，裸装省略此字段。
+
+时间按每秒 30 Tick 向上取整。暂停可部署和撤回，计时和拾取冻结。产费与破甲掉落可在一格宽的距离内磁吸，满 2 秒自动收入，胜利时结清余下掉落。每行守卫能清空一次该行当前敌人，再次失守即失败。所有波次已出现且没有存活敌人时获胜。

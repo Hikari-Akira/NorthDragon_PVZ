@@ -3,8 +3,21 @@ import {
   loadBundledContent,
   validateAndBuildContent
 } from '@/content/registry';
+import { DefenderFormSchema } from '@/content/schemas';
 
 describe('content bundle & Zod validation', () => {
+  it.each([
+    ['shooter', { damage: 10, attackIntervalSec: 1 }],
+    ['shooter', { damage: 10, attackIntervalSec: 1, projectileSpeed: -10 }],
+    ['producer', { produceAmount: 25, produceIntervalSec: 0 }],
+    ['producer', { produceAmount: 25, produceIntervalSec: 1, script: 'invalid' }],
+    ['blocker', { damage: 10 }]
+  ])('rejects invalid %s parameters %o', (archetype, params) => {
+    expect(DefenderFormSchema.safeParse({
+      formId: 'base', formName: 'test', archetype, cost: 0, cooldownSec: 0, maxHp: 1, params
+    }).success).toBe(false);
+  });
+
   it('loads and validates all bundled data/ JSON configs cleanly', () => {
     const bundle = loadBundledContent();
     expect(bundle.ocs.length).toBeGreaterThanOrEqual(2);
@@ -62,7 +75,7 @@ describe('content bundle & Zod validation', () => {
                   cost: 100,
                   cooldownSec: 5,
                   maxHp: 100,
-                  params: {},
+                  params: { damage: 10, attackIntervalSec: 1, projectileSpeed: 300 },
                   customHookId: 'not_registered'
                 }
               ]
