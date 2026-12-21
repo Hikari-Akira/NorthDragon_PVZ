@@ -259,6 +259,37 @@ body {
   box-shadow: 0 3px 0 rgba(59, 33, 11, 0.45);
 }
 
+.pvz-almanac-card:only-child {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(130px, 42%) 1fr;
+  grid-template-rows: 1fr auto 1fr;
+  column-gap: 22px;
+  align-items: center;
+}
+
+.pvz-almanac-card:only-child .pvz-almanac-head {
+  align-self: end;
+}
+
+.pvz-almanac-card:only-child .pvz-almanac-stats {
+  align-self: start;
+}
+
+.pvz-almanac-card:only-child .pvz-almanac-desc {
+  font-size: 15px;
+  margin: 8px 0;
+}
+
+.oc-portrait {
+  grid-row: 1 / 4;
+  width: 100%;
+  max-height: 53vh;
+  object-fit: contain;
+  background: white;
+  border-radius: 6px;
+}
+
 .pvz-almanac-head {
   display: flex;
   align-items: center;

@@ -16,12 +16,14 @@
 
 ## 1. OC 配置 (`data/ocs/*.json`)
 
-### 字段说明（Phase 0B）
+### 字段说明（Phase 0C）
 - `id` *(string, 必填)*：永久 OC ID，必须全局唯一且建议与文件名一致。
 - `name` *(string, 必填)*：游戏内展示名称。
 - `author` *(string, 可选)*：OC 创作者/群友昵称。
 - `description` *(string, 必填)*：图鉴简介与群内设定文案。
 - `artwork` *(string, 必填)*：立绘相对路径（例如 `./assets/ocs/demo.png`，对应 `public/assets/ocs/demo.png`；若文件暂不存在，渲染层会自动回退为占位卡片）。
+- `portrait` 为可选的图鉴立绘，使用 `./assets/...` 相对路径。战场与头像继续用 `artwork` 的透明图。
+- `facesLeft` 标明战斗图原本是否朝左，默认朝右。守方在场上朝右，未另配贴图的复制体朝左并以紫色区分。专用攻方贴图应朝左。
 - `themeColor` *(string, 必填)*：占位卡与特效主色调（Hex 颜色，如 `#4a90d9`）。
 - `defenderForms` *(array, 必填，可为空数组但建议至少 1 个)*：该 OC 作为守方出战的形态列表：
   - `formId` *(string, 必填)*：形态永久 ID，例如 `base`（全局唯一键为 `ocId:formId`）。
@@ -70,11 +72,15 @@
 - `name` *(string, 必填)*：关卡名称。
 - `rows` *(number, 默认 5)*、`cols` *(number, 默认 9)*：棋盘行列数。
 - `startingResource` *(number)*：初始资源。
-- `ambientGainPerSec` *(number, >= 0)*：按累计游戏时间计算基础收入，满一单位自动到账。
+- `activeLanes` 可选，填写开放行号，至少一行且互不重复，省略时全部开放。守卫、部署、落点和出怪使用同一组行号。
+- `cards` 可选，按卡槽顺序列出 1～8 个不同的 `ocId:formId`，省略时允许全部卡。关卡加载时检查引用，实战只允许部署本关的卡。
+- `skyDrop` 可选，示例为 `{"firstSec":3,"intervalSec":7,"amount":25}`。首次出现时间和间隔均为正秒数，每颗日光价值为正整数。省略时没有天降日光。旧字段 `ambientGainPerSec` 仅兼容 0，正值在加载时会报错。
 - `waves` *(array)*：每项生成一个复制体。按时间升序执行，同一 Tick 按文件顺序生成。关卡可参考 [level_01_test.json](../data/levels/level_01_test.json)。
   - `timeSec` 为从开局算起的非负秒数，0 表示开局即出现。
   - `lane` 为从 0 开始的行号，当前庭院 0～4 从上到下。
   - `prototypeId` 必须指向一个 OC 的复制体原型。
   - `equipmentId` 仅填写一件已有装备的 ID，裸装省略此字段。
 
-时间按每秒 30 Tick 向上取整。暂停可部署和撤回，计时和拾取冻结。产费与破甲掉落可在一格宽的距离内磁吸，满 2 秒自动收入，胜利时结清余下掉落。每行守卫能清空一次该行当前敌人，再次失守即失败。所有波次已出现且没有存活敌人时获胜。
+时间按每秒 30 Tick 向上取整。暂停可部署和撤回，计时和拾取冻结。战斗没有自然收入。天降、产费和破甲产生的日光可在飞行中或落地后通过鼠标划过或点击收集，判定半径为 46 个逻辑像素。落地 9 秒后消失，过期或结束时未拾取的日光不入账。每个开放行的守卫能清空一次该行当前敌人，再次失守即失败。所有波次已出现且没有存活敌人时获胜。
+
+玩家入口为 [庭院初巡](../data/levels/level_01_test.json)。[五路回归测试](../data/levels/regression_0b.json) 供 F3 验证旧模板、装备和占位兜底，测试胜利不写入通关记录。

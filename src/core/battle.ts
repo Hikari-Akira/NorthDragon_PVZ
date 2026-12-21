@@ -47,7 +47,8 @@ export class Battle {
     this.level = level;
     this.rng = createSeededRng(seed);
     this.resource = level.startingResource;
-    this.guardAvailable = Array<boolean>(level.rows).fill(true);
+    this.guardAvailable = Array.from({ length: level.rows }, (_, row) =>
+      level.activeLanes?.includes(row) ?? true);
     this.waves = level.waves
       .map(wave => ({ ...wave, at: ticks(wave.timeSec) }))
       .sort((a, b) => a.at - b.at);
@@ -60,6 +61,7 @@ export class Battle {
   }
 
   snapshot(): BattleSnapshot {
+    const next = this.waves[this.spawned];
     const cooldownTicks: Record<string, number> = {};
     for (const [cardId, at] of this.readyAt) {
       if (at > this.tick) cooldownTicks[cardId] = at - this.tick;
@@ -70,6 +72,9 @@ export class Battle {
       defenders: copy(this.defenders), clones: copy(this.clones),
       projectiles: copy(this.projectiles), drops: copy(this.drops),
       guardAvailable: [...this.guardAvailable],
+      nextSpawn: next ? {
+        row: next.lane, ticksLeft: next.at - this.tick, armored: !!next.equipmentId
+      } : null,
       spawned: this.spawned, totalSpawns: this.waves.length, rngState: this.rng.getState()
     };
   }
@@ -93,14 +98,15 @@ export class Battle {
     if (cmd.type === 'collect') {
       if (this.phase === 'paused') return 'paused';
       const found = this.collectWhere(drop =>
-        Math.hypot(cmd.x - drop.x, cmd.y - drop.y) <= grid.cellWidth
+        Math.hypot(cmd.x - drop.x, cmd.y - drop.y) <= 46
       );
       return found ? 'ok' : 'no-drop';
     }
 
     const { row, col } = cmd;
     if (!Number.isInteger(row) || row < 0 || row >= this.level.rows ||
-        !Number.isInteger(col) || col < 0 || col >= this.level.cols) {
+        !Number.isInteger(col) || col < 0 || col >= this.level.cols ||
+        (this.level.activeLanes && !this.level.activeLanes.includes(row))) {
       return 'out-of-bounds';
     }
     const occupied = this.defenders.findIndex(d => d.row === row && d.col === col);
@@ -114,7 +120,7 @@ export class Battle {
     }
 
     const card = this.content.defenderCardById.get(cmd.cardId);
-    if (!card) return 'unknown-card';
+    if (!card || (this.level.cards && !this.level.cards.includes(cmd.cardId))) return 'unknown-card';
     if (occupied >= 0) return 'occupied';
     if ((this.readyAt.get(cmd.cardId) ?? 0) > this.tick) return 'cooldown';
     const { form } = card;
@@ -147,10 +153,7 @@ export class Battle {
   step(): void {
     if (this.phase !== 'running') return;
     this.tick++;
-    const rate = this.level.ambientGainPerSec;
-    // Difference of cumulative integer earnings avoids drift from repeated +0.05.
-    this.resource += Math.floor(this.tick * rate / HZ) - Math.floor((this.tick - 1) * rate / HZ);
-    this.collectWhere(drop => drop.autoTick <= this.tick);
+    this.advanceDrops();
     this.actDefenders();
     this.advanceProjectiles();
     this.actClones();
@@ -179,10 +182,33 @@ export class Battle {
     }
   }
 
-  private drop(row: number, x: number, amount: number): void {
-    const item = {
-      id: this.nextId++, amount, y: cellY(row), autoTick: this.tick + 2 * HZ,
-      x: x + this.rng.nextInt(-12, 13)
+  private advanceDrops(): void {
+    this.drops = this.drops.filter(item => item.expiresTick > this.tick);
+    for (const item of this.drops) {
+      if (this.tick > item.landTick) continue;
+      const t = (this.tick - item.bornTick) / (item.landTick - item.bornTick);
+      const arc = item.source === 'sky' ? 0 : 30 * 4 * t * (1 - t);
+      item.y = item.startY + (item.landingY - item.startY) * t - arc;
+    }
+    const sky = this.level.skyDrop;
+    if (!sky) return;
+    const elapsed = this.tick - ticks(sky.firstSec);
+    if (elapsed < 0 || elapsed % ticks(sky.intervalSec) !== 0) return;
+    const lanes = this.level.activeLanes;
+    const row = lanes ? lanes[this.rng.nextInt(0, lanes.length)]! : this.rng.nextInt(0, this.level.rows);
+    const col = this.rng.nextInt(0, this.level.cols);
+    this.drop('sky', row, cellX(col), sky.amount);
+  }
+
+  private drop(source: Drop['source'], row: number, x: number, amount: number): void {
+    const sky = source === 'sky';
+    const startY = sky ? grid.originY - 4 : cellY(row) - 12;
+    const landingY = cellY(row) + (sky ? 0 : 32);
+    const landTick = this.tick + ticks(sky ? 2.5 : 0.55);
+    const item: Drop = {
+      id: this.nextId++, source, amount, y: startY, startY, landingY,
+      bornTick: this.tick, landTick, expiresTick: landTick + 9 * HZ,
+      x: x + (source === 'producer' ? 40 : 0) + this.rng.nextInt(-12, 13)
     };
     this.drops.push(item);
     this.emit({ type: 'drop', ...item });
@@ -205,7 +231,7 @@ export class Battle {
       const form = this.content.defenderCardById.get(unit.cardId)!.form;
       const x = cellX(unit.col);
       if (form.archetype === 'producer') {
-        this.drop(unit.row, x, form.params.produceAmount);
+        this.drop('producer', unit.row, x, form.params.produceAmount);
         unit.nextActionTick = this.tick + ticks(form.params.produceIntervalSec);
       } else if (form.archetype === 'shooter') {
         if (!this.clones.some(c => c.row === unit.row && c.x >= x)) continue;
@@ -233,7 +259,7 @@ export class Battle {
       clone.equipmentId = null;
       const reward = this.content.equipmentById.get(equipmentId)!.breakRewardResource ?? 0;
       this.emit({ type: 'armorBreak', ...location(clone), equipmentId, reward });
-      if (reward > 0) this.drop(clone.row, clone.x, reward);
+      if (reward > 0) this.drop('armor', clone.row, clone.x, reward);
     }
     if (clone.hp === 0) {
       this.emit({ type: 'death', side: 'clone', ...location(clone), prototypeId: clone.prototypeId });
@@ -336,7 +362,7 @@ export class Battle {
 
   private finish(result: 'won' | 'lost'): void {
     this.phase = result;
-    if (result === 'won') this.collectWhere(() => true);
+    this.drops = [];
     this.projectiles = [];
     this.emit({ type: 'end', result });
   }

@@ -42,7 +42,7 @@ export function setup({
       overlayColor: '#123456', breakRewardResource: 10
     } }],
     levels: [{ source: 'level.json', data: {
-      id: 'level', name: 'test', startingResource: 100, ambientGainPerSec: 1.5, waves
+      id: 'level', name: 'test', startingResource: 100, waves
     } }]
   });
   return new Battle(bundle, 'level', seed);

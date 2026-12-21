@@ -38,50 +38,47 @@ describe('commands, cooldowns and income', () => {
     expect(battle.snapshot().cooldownTicks['oc:produce']).toBeUndefined();
     expect(deploy(battle, 'oc:produce')).toBe('insufficient');
     run(battle, 80);
-    expect(deploy(battle, 'oc:produce')).toBe('ok');
+    expect(battle.snapshot().resource).toBe(43);
+    expect(deploy(battle, 'oc:produce')).toBe('insufficient');
   });
 
-  it('pays exactly 1.5 per second over a minute without granting unearned fractions', () => {
+  it('never credits idle time when there is no sky drop schedule', () => {
     const battle = setup();
-    run(battle, 19);
-    expect(battle.snapshot().resource).toBe(100);
-    battle.step();
-    expect(battle.snapshot().resource).toBe(101);
-    run(battle, 1780);
-    expect(battle.snapshot().resource).toBe(190);
+    run(battle, 1800);
+    expect(battle.snapshot()).toMatchObject({ resource: 100, drops: [] });
   });
 
-  it('produces after a full interval and auto-collects after two unpaused seconds', () => {
+  it('releases drops on schedule, freezes them on pause and discards missed income', () => {
     const battle = setup();
     deploy(battle, 'oc:produce');
     run(battle, 89);
     expect(battle.snapshot().drops).toEqual([]);
     battle.step();
-    const { x, y, autoTick } = battle.snapshot().drops[0]!;
-    expect(autoTick).toBe(150);
-    const collect = { type: 'collect', x, y } as const;
+    const first = battle.snapshot().drops[0]!;
+    expect(first.source).toBe('producer');
     battle.command({ type: 'setPaused', paused: true });
-    expect(battle.command(collect)).toBe('paused');
-    run(battle, 90);
-    expect(battle.snapshot().drops).toHaveLength(1);
+    const frozen = battle.snapshot();
+    expect(battle.command({ type: 'collect', x: first.x, y: first.y })).toBe('paused');
+    run(battle, 600);
+    expect(battle.snapshot()).toEqual(frozen);
     battle.command({ type: 'setPaused', paused: false });
-    run(battle, 59);
-    expect(battle.snapshot().resource).toBe(57);
+    run(battle, first.expiresTick - first.bornTick - 1);
+    expect(battle.snapshot().drops[0]?.id).toBe(first.id);
     battle.step();
-    expect(battle.snapshot().resource).toBe(82);
-    expect(battle.command(collect)).toBe('no-drop');
-    expect(battle.drainEvents().filter(e => e.type === 'collect')).toHaveLength(1);
+    expect(battle.snapshot().drops.some(d => d.id === first.id)).toBe(false);
+    expect(battle.snapshot().resource).toBe(50);
+    expect(battle.drainEvents().some(e => e.type === 'collect')).toBe(false);
   });
 
-  it('collects within one cell just before expiry without doubling the payout', () => {
+  it('collects a nearby orb only once and ignores movement over a neighboring tile', () => {
     const battle = setup();
     deploy(battle, 'oc:produce');
     run(battle, 149);
     const { x, y } = battle.snapshot().drops[0]!;
-    expect(battle.command({ type: 'collect', x: x + 119, y })).toBe('no-drop');
-    expect(battle.command({ type: 'collect', x: x + 118, y })).toBe('ok');
-    battle.step();
-    expect(battle.snapshot().resource).toBe(82);
+    expect(battle.command({ type: 'collect', x: x + 60, y })).toBe('no-drop');
+    expect(battle.command({ type: 'collect', x: x + 45, y })).toBe('ok');
+    expect(battle.command({ type: 'collect', x, y })).toBe('no-drop');
+    expect(battle.snapshot().resource).toBe(75);
     expect(battle.drainEvents().filter(e => e.type === 'collect')).toHaveLength(1);
   });
 

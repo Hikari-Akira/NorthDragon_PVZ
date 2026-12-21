@@ -32,7 +32,11 @@ function escapeHtml(text: string): string {
 }
 
 function buildAlmanacCardsHtml(content: ContentBundle): string {
+  const level = content.levels[0]!;
   return content.ocs
+    .filter(oc => !level.cards ||
+      oc.defenderForms.some(form => level.cards?.includes(`${oc.id}:${form.formId}`)) ||
+      level.waves.some(w => w.prototypeId === oc.clonePrototype?.prototypeId))
     .map((oc) => {
       const firstForm = oc.defenderForms[0];
       const archetypeLabel =
@@ -62,6 +66,7 @@ function buildAlmanacCardsHtml(content: ContentBundle): string {
 
       return `
         <article class="pvz-almanac-card parchment-surface">
+          ${oc.portrait ? `<img class="oc-portrait" src="${escapeHtml(oc.portrait)}" alt="${escapeHtml(oc.name)}原立绘" />` : ''}
           <div class="pvz-almanac-head">
             <div class="pvz-almanac-avatar" style="background:${safeColor}">
               <img src="${safeArt}" alt="${escapeHtml(oc.name)}" onload="if(this.nextElementSibling)this.nextElementSibling.style.display='none'" onerror="this.remove()" />
@@ -69,7 +74,7 @@ function buildAlmanacCardsHtml(content: ContentBundle): string {
             </div>
             <div>
               <div class="pvz-almanac-name">${escapeHtml(oc.name)}</div>
-              <div class="pvz-almanac-author">作者：${escapeHtml(oc.author ?? '群友')}</div>
+              <div class="pvz-almanac-author">${escapeHtml(oc.author ?? '群友')}</div>
             </div>
           </div>
           <p class="pvz-almanac-desc">${escapeHtml(oc.description)}</p>
@@ -200,7 +205,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
               <span class="pvz-result-stat-val" id="result-spawns">0/0</span>
             </div>
             <div class="pvz-result-stat parchment-surface">
-              <span class="pvz-result-stat-label">剩余资源</span>
+              <span class="pvz-result-stat-label">剩余日光</span>
               <span class="pvz-result-stat-val" id="result-resource">0</span>
             </div>
             <div class="pvz-result-stat parchment-surface">
@@ -223,6 +228,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         <div id="debug-coord">逻辑坐标: (--) | 网格: [--]</div>
         <div class="debug-drawer-actions">
           <button id="btn-toggle-scene" type="button">切换模式: 实战 / 同屏预览</button>
+          <button id="btn-regression" type="button">五路回归测试</button>
           <button id="btn-toggle-grid" type="button">网格叠线: 关</button>
           <button id="btn-save-test" type="button">写入测试存档</button>
           <button id="btn-load-test" type="button">读取存档验证</button>
@@ -352,6 +358,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     const previewStr = session.getCardPreviewMode(hoverWorld, hoverGrid);
     const snap = session.currentSnapshot;
 
+    debugCoordEl.dataset.drops = JSON.stringify(snap?.drops.map(d => [d.x, d.y]) ?? []);
     if (session.mode === 'preview') {
       debugCoordEl.textContent = `DPR: ${dpr.toFixed(2)} | 逻辑坐标: ${worldStr} | 网格: ${gridStr} | 模式: preview | 预览: ${previewStr} | 选中: ${session.selectedCardId ?? '无'} | 铲子: ${session.shovelActive ? '开' : '关'} | 资源: ${session.previewState.resource} | 守方: ${session.previewState.placedUnits.length} | 攻方: ${session.previewClones.length}`;
       return;
@@ -463,18 +470,18 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     resultSpawns.textContent = `${snap.spawned}/${snap.totalSpawns}`;
     resultResource.textContent = String(snap.resource);
     const guardsLeft = snap.guardAvailable.filter(Boolean).length;
-    resultGuards.textContent = `${guardsLeft}/${snap.guardAvailable.length}`;
+    resultGuards.textContent = `${guardsLeft}/${session.activeLanes?.length ?? snap.guardAvailable.length}`;
     resultNote.classList.add('hidden');
     modalResult.classList.remove('hidden');
     syncPauseBanner();
     refreshDebugLine();
 
-    if (outcome === 'won' && session.mode === 'battle') {
+    if (outcome === 'won' && session.mode === 'battle' && snap.levelId !== 'regression_0b') {
       void recordVictoryIfAllowed(snap.levelId);
     }
   };
 
-  const startFreshBattle = () => {
+  const startFreshBattle = (levelId = session.levelId) => {
     clearHover();
     reopenPauseAfterSubModal = false;
     modalPause.classList.add('hidden');
@@ -483,7 +490,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     modalResult.classList.add('hidden');
     menuOverlay.classList.add('hidden');
     session.startBattle(
-      defaultLevelId,
+      levelId,
       DEFAULT_BATTLE_SEED,
       currentSave.settings.defaultSpeed
     );
@@ -537,8 +544,12 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   await refreshSaveInfo();
 
+  root.querySelector('#btn-regression')?.addEventListener('click', () => {
+    startFreshBattle('regression_0b');
+  });
+
   root.querySelector('#btn-start-lawn')?.addEventListener('click', () => {
-    startFreshBattle();
+    startFreshBattle(defaultLevelId);
   });
   root.querySelector('#btn-open-almanac')?.addEventListener('click', () => {
     reopenPauseAfterSubModal = false;
@@ -697,7 +708,8 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   const updatePointer = (clientX: number, clientY: number) => {
     hoverWorld = clientToWorld(canvas, clientX, clientY);
-    hoverGrid = hoverWorld ? worldToGrid(hoverWorld) : null;
+    const cell = hoverWorld ? worldToGrid(hoverWorld) : null;
+    hoverGrid = cell && session.activeLanes && !session.activeLanes.includes(cell.row) ? null : cell;
   };
 
   canvas.addEventListener('mousemove', (ev) => {
@@ -752,8 +764,9 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       return;
     }
 
+    const cards = session.cards;
     for (let i = 0; i < HUD_LAYOUT.cardSlotCount; i++) {
-      const card = content.defenderCards[i];
+      const card = cards[i];
       if (!card) continue;
       if (pointInRect(hoverWorld, getCardSlotRect(i))) {
         session.selectCard(card.cardId, nowMs);
@@ -762,15 +775,15 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       }
     }
 
-    if (hoverGrid && (session.shovelActive || session.selectedCardId)) {
-      session.clickCell(hoverGrid.row, hoverGrid.col, nowMs);
+    if (session.isBattleRunning && session.collectAt(hoverWorld.x, hoverWorld.y) === 'ok') {
       refreshDebugLine();
       return;
     }
 
-    if (session.isBattleRunning) {
-      session.collectAt(hoverWorld.x, hoverWorld.y);
+    if (hoverGrid && (session.shovelActive || session.selectedCardId)) {
+      session.clickCell(hoverGrid.row, hoverGrid.col, nowMs);
       refreshDebugLine();
+      return;
     }
   });
 
@@ -864,7 +877,10 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         hoverWorld: activeHoverWorld,
         hoverGrid: activeHoverGrid,
         waveProgress,
-        levelName: defaultLevel.name,
+        levelName: content.levelById.get(snapshot.levelId)!.name,
+        cards: session.cards,
+        activeLanes: session.activeLanes,
+        nextSpawn: snapshot.nextSpawn,
         showDebugGrid,
         isPaused: snapshot.status === 'paused',
         cooldownTicks: snapshot.cooldownTicks,

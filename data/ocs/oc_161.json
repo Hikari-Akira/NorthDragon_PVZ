@@ -1,0 +1,33 @@
+{
+  "id": "oc_161",
+  "name": "伊斯塔",
+  "author": "制作人 OC",
+  "description": "向右发射冰晶，自动攻击同一行最靠近的复制体。放在左侧，能在敌人靠近前多打几次。",
+  "artwork": "./assets/ocs/oc_161.png",
+  "portrait": "./assets/ocs/oc_161_portrait.jpg",
+  "facesLeft": true,
+  "themeColor": "#35bbf3",
+  "defenderForms": [
+    {
+      "formId": "base",
+      "formName": "射手",
+      "archetype": "shooter",
+      "cost": 100,
+      "cooldownSec": 5,
+      "maxHp": 300,
+      "params": {
+        "damage": 20,
+        "attackIntervalSec": 1.4,
+        "projectileSpeed": 420
+      }
+    }
+  ],
+  "clonePrototype": {
+    "prototypeId": "clone_161",
+    "displayName": "普通复制体",
+    "baseHp": 220,
+    "baseSpeed": 34,
+    "attackDamage": 22,
+    "attackIntervalSec": 0.9
+  }
+}

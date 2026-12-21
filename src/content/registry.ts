@@ -119,7 +119,20 @@ export function validateAndBuildContent(input: RawContentInput): ContentBundle {
       continue;
     }
 
+    if (lvl.activeLanes && (new Set(lvl.activeLanes).size !== lvl.activeLanes.length ||
+        lvl.activeLanes.some(row => row >= lvl.rows))) {
+      errors.push(`[Level ${item.source}] 开放行重复或超出范围`);
+    }
+    if (lvl.cards && new Set(lvl.cards).size !== lvl.cards.length) {
+      errors.push(`[Level ${item.source}] 出战卡重复`);
+    }
+    for (const id of lvl.cards ?? []) {
+      if (!defenderCardById.has(id)) errors.push(`[Level ${item.source}] 未知出战卡 "${id}"`);
+    }
     for (const wave of lvl.waves) {
+      if (lvl.activeLanes && !lvl.activeLanes.includes(wave.lane)) {
+        errors.push(`[Level ${item.source}] 波次位于未开放行 ${wave.lane}`);
+      }
       if (wave.lane >= lvl.rows) {
         errors.push(
           `[Level ${item.source}] 波次 lane=${wave.lane} 超出关卡行数 rows=${lvl.rows}`

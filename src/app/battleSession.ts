@@ -107,7 +107,7 @@ export class BattleSession {
   ) {
     this.levelId = defaultLevelId;
     const initialResource =
-      content.levelById.get(defaultLevelId)?.startingResource ?? 150;
+      content.levelById.get(defaultLevelId)?.startingResource ?? 100;
     this.previewState = {
       resource: initialResource,
       selectedCardId: null,
@@ -115,6 +115,15 @@ export class BattleSession {
       placedUnits: [],
       insufficientCardId: null
     };
+  }
+
+  get activeLanes() {
+    return this.mode === 'battle' ? this.content.levelById.get(this.levelId)?.activeLanes : undefined;
+  }
+
+  get cards() {
+    const ids = this.mode === 'battle' ? this.content.levelById.get(this.levelId)?.cards : undefined;
+    return ids ? ids.map(id => this.content.defenderCardById.get(id)!) : this.content.defenderCards;
   }
 
   get currentSnapshot(): BattleSnapshot | null {
@@ -180,7 +189,7 @@ export class BattleSession {
     this.effects.clear();
 
     const initialResource =
-      this.content.levelById.get(this.levelId)?.startingResource ?? 150;
+      this.content.levelById.get(this.levelId)?.startingResource ?? 100;
     this.previewState = {
       resource: initialResource,
       selectedCardId: null,
@@ -282,7 +291,7 @@ export class BattleSession {
 
   selectCard(cardId: string, nowMs: number): void {
     const card = this.content.defenderCardById.get(cardId);
-    if (!card) return;
+    if (!card || !this.cards.includes(card)) return;
 
     if (this.mode === 'preview') {
       const next = selectCardInPreview(this.previewState, card);

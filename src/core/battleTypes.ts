@@ -46,7 +46,12 @@ export interface Drop {
   x: number;
   y: number;
   amount: number;
-  autoTick: number;
+  source: 'producer' | 'armor' | 'sky';
+  startY: number;
+  landingY: number;
+  bornTick: number;
+  landTick: number;
+  expiresTick: number;
 }
 
 export interface BattleSnapshot {
@@ -60,6 +65,7 @@ export interface BattleSnapshot {
   projectiles: Projectile[];
   drops: Drop[];
   guardAvailable: boolean[];
+  nextSpawn: { row: number; ticksLeft: number; armored: boolean } | null;
   spawned: number;
   totalSpawns: number;
   rngState: number;

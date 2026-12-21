@@ -9,8 +9,8 @@ const content = loadBundledContent();
 
 describe('BattleSession integration and UX guards', () => {
   it('handles unaffordable, cooldown, double-withdraw, and pause deployment rules', () => {
-    const session = new BattleSession(content, 'level_01_test');
-    const initial = session.startBattle('level_01_test', 2026, 1);
+    const session = new BattleSession(content, 'regression_0b');
+    const initial = session.startBattle('regression_0b', 2026, 1);
     expect(initial).toMatchObject({
       tick: 0,
       status: 'running',
@@ -64,8 +64,8 @@ describe('BattleSession integration and UX guards', () => {
   });
 
   it('auto-pauses on blur, discards pause gaps even without an intervening frame, and caps huge frame stalls', () => {
-    const session = new BattleSession(content, 'level_01_test');
-    session.startBattle('level_01_test', 2026, 1);
+    const session = new BattleSession(content, 'regression_0b');
+    session.startBattle('regression_0b', 2026, 1);
     session.advanceFrame(0);
     session.advanceFrame(100);
     expect(session.currentSnapshot?.tick).toBe(3);
@@ -89,7 +89,7 @@ describe('BattleSession integration and UX guards', () => {
   });
 
   it('caps the raw clock at 250ms and discards excess time without losing partial ticks', () => {
-    const battle = new Battle(content, 'level_01_test', 2026);
+    const battle = new Battle(content, 'regression_0b', 2026);
     const clock = new BattleClock(battle);
     clock.frame(0, 1);
     clock.frame(10_000, 1);
@@ -178,8 +178,8 @@ describe('BattleSession integration and UX guards', () => {
 
     fx.consumeEvents(events, tinyBundle, snap);
     expect(fx.brokenHelms).toHaveLength(1);
-    expect(fx.flyingOrbs).toHaveLength(1);
-    expect(fx.floatingTexts.some((t) => t.text === '破甲 +15')).toBe(true);
+    expect(fx.flyingOrbs).toHaveLength(0);
+    expect(fx.floatingTexts.some((t) => t.text === '破甲!')).toBe(true);
     expect(fx.burstPuffs.some((p) => p.kind === 'death')).toBe(true);
     expect(fx.burstPuffs.find(p => p.kind === 'death')?.color).toBe('#3b82f6');
 
@@ -204,7 +204,6 @@ describe('BattleSession integration and UX guards', () => {
             id: 'empty_level',
             name: '空波次测试',
             startingResource: 150,
-            ambientGainPerSec: 1.5,
             waves: []
           }
         }
@@ -220,9 +219,9 @@ describe('BattleSession integration and UX guards', () => {
     expect(session.advanceFrame(16).justFinished).toBeNull();
   });
 
-  it('also wins level_01_test with an independent two-producer lineup preserving all 5 guards', () => {
-    const session = new BattleSession(content, 'level_01_test');
-    session.startBattle('level_01_test', 2026, 2);
+  it('also wins the five-lane regression with an independent two-producer lineup preserving all 5 guards', () => {
+    const session = new BattleSession(content, 'regression_0b');
+    session.startBattle('regression_0b', 2026, 2);
     session.advanceFrame(0);
 
     const queue: Array<{ cardId: string; row: number; col: number }> = [
@@ -263,46 +262,31 @@ describe('BattleSession integration and UX guards', () => {
     expect(session.currentSnapshot?.guardAvailable.filter(Boolean).length).toBeGreaterThanOrEqual(4);
   });
 
-  it('reproduces both defeat (empty field) and the official winning lineup via BattleSession', () => {
-    const emptyRun = new BattleSession(content, 'level_01_test');
-    emptyRun.startBattle('level_01_test', 2026, 2);
-    let now = 0;
-    let emptyOutcome: 'won' | 'lost' | null = null;
-    while (!emptyOutcome && now < 100_000) {
-      now += 50;
-      emptyOutcome = emptyRun.advanceFrame(now).justFinished;
-    }
-    expect(emptyOutcome).toBe('lost');
-
-    const winRun = new BattleSession(content, 'level_01_test');
-    winRun.startBattle('level_01_test', 2026, 2);
-    now = 0;
-    let winOutcome: 'won' | 'lost' | null = null;
-    winRun.advanceFrame(0);
-    winRun.selectCard('amber_sprout:base', 0);
-    expect(winRun.clickCell(0, 0, 0)).toBe('ok');
-    winRun.selectCard('demo_with_art:base', 0);
-    expect(winRun.clickCell(2, 0, 0)).toBe('ok');
-
-    let placed27 = false;
-    let placed43 = false;
-    while (!winOutcome && now < 100_000) {
-      now += 50;
-      const res = winRun.advanceFrame(now);
-      const tick = res.snapshot?.tick ?? 0;
-      if (!placed27 && tick >= 27 * 30) {
-        winRun.selectCard('demo_with_art:base', now);
-        expect(winRun.clickCell(1, 0, now)).toBe('ok');
-        placed27 = true;
+  it('isolates the tutorial deck and wins from mouse pickups with one shooter', () => {
+    const session = new BattleSession(content, 'level_01_test');
+    session.startBattle('level_01_test', 2026, 2);
+    expect(session.cards.map(card => card.cardId)).toEqual(['oc_161:base']);
+    expect(session.cards[0]?.oc).toMatchObject({
+      name: '伊斯塔', artwork: './assets/ocs/oc_161.png', portrait: './assets/ocs/oc_161_portrait.jpg'
+    });
+    expect(session.cards[0]?.form.archetype).toBe('shooter');
+    session.selectCard('amber_sprout:base', 0);
+    expect(session.selectedCardId).toBeNull();
+    session.advanceFrame(0);
+    let finished = false;
+    for (let now = 50; now < 50000 && !finished; now += 50) {
+      const result = session.advanceFrame(now);
+      if (result.snapshot!.tick <= 12 * 30) {
+        for (const drop of result.snapshot!.drops) session.collectAt(drop.x, drop.y);
       }
-      if (!placed43 && tick >= 43 * 30) {
-        winRun.selectCard('demo_with_art:base', now);
-        expect(winRun.clickCell(3, 0, now)).toBe('ok');
-        placed43 = true;
+      if (now === 6000) {
+        session.selectCard('oc_161:base', now);
+        expect(session.clickCell(2, 0, now)).toBe('ok');
       }
-      winOutcome = res.justFinished;
+      finished = !!result.justFinished;
     }
-    expect(winOutcome).toBe('won');
-    expect(winRun.currentSnapshot?.tick).toBe(2303);
+    expect(session.currentSnapshot).toMatchObject({ status: 'won', resource: 0, spawned: 3 });
+    expect(session.currentSnapshot?.guardAvailable[2]).toBe(true);
+    expect(session.startBattle()).toMatchObject({ resource: 50, drops: [], tick: 0 });
   });
 });

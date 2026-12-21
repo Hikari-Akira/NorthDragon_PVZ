@@ -66,11 +66,15 @@ describe('lane combat', () => {
     expect(state.clones[0]).toMatchObject({ x: start - 1, armorHp: 0, equipmentId: null, hp: 75 });
     expect(state.drops).toHaveLength(1);
     expect(state.drops[0]?.amount).toBe(10);
+    const reward = state.drops[0]!;
+    expect(reward.source).toBe('armor');
+    expect(battle.snapshot().resource).toBe(100);
+    expect(battle.command({ type: 'collect', x: reward.x, y: reward.y })).toBe('ok');
     run(battle, 60);
     const events = battle.drainEvents();
     expect(events.filter(e => e.type === 'armorBreak')).toHaveLength(1);
     expect(events.filter(e => e.type === 'collect')).toHaveLength(1);
-    expect(battle.snapshot().resource).toBe(113);
+    expect(battle.snapshot().resource).toBe(110);
   });
 
   it('uses the bare speed for the rest of a step when a moving clone crosses a shot', () => {
@@ -147,16 +151,16 @@ describe('lane combat', () => {
     expect(battle.drainEvents().filter(e => e.type === 'end')).toHaveLength(1);
   });
 
-  it('wins on the last kill, settles the final drop once and freezes the result', () => {
+  it('wins on the last kill, clears the uncollected drop and freezes the result', () => {
     const battle = setup({ waves: [spawn(0, 0, true)], hp: 5 });
     deploy(battle, 'oc:shoot');
     run(battle, 90);
     expect(battle.snapshot()).toMatchObject({
-      tick: 1, status: 'won', resource: 110, drops: [], projectiles: [], clones: []
+      tick: 1, status: 'won', resource: 100, drops: [], projectiles: [], clones: []
     });
     expect(battle.command({ type: 'setPaused', paused: true })).toBe('finished');
     expect(battle.drainEvents().map(e => e.type)).toEqual([
-      'spawn', 'deploy', 'shoot', 'hit', 'armorBreak', 'drop', 'death', 'collect', 'end'
+      'spawn', 'deploy', 'shoot', 'hit', 'armorBreak', 'drop', 'death', 'end'
     ]);
     expect(battle.drainEvents()).toEqual([]);
   });

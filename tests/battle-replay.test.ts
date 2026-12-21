@@ -15,12 +15,11 @@ function play(speed: 1 | 2, fps: number, seed: number) {
   const frames = fps / speed;
   clock.frame(0, speed);
   for (let second = 0; second < 100 && battle.status === 'running'; second++) {
-    if (second === 0) {
-      expect(deploy(battle, 'amber_sprout:base', 0, 0)).toBe('ok');
-      expect(deploy(battle, 'demo_with_art:base', 2, 0)).toBe('ok');
+    for (const { x, y } of battle.snapshot().drops) {
+      expect(battle.command({ type: 'collect', x, y })).toBe('ok');
     }
-    if (second === 27) expect(deploy(battle, 'demo_with_art:base', 1, 0)).toBe('ok');
-    if (second === 43) expect(deploy(battle, 'demo_with_art:base', 3, 0)).toBe('ok');
+    if (second === 11) expect(deploy(battle, 'oc_161:base', 2, 0)).toBe('ok');
+    if (second === 39) expect(deploy(battle, 'oc_161:base', 2, 1)).toBe('ok');
     for (let frame = 1; frame <= frames; frame++) {
       clock.frame((second * frames + frame) * 1000 / fps, speed);
       events.push(...battle.drainEvents());
@@ -31,19 +30,45 @@ function play(speed: 1 | 2, fps: number, seed: number) {
 }
 
 describe('real level and frame scheduling', () => {
-  it('loses without input, even with a guardian in each lane', () => {
+  it('opens just the center lane, one shooter and three ordinary clones', () => {
+    const battle = new Battle(content, level);
+    expect(battle.snapshot().guardAvailable).toEqual([false, false, true, false, false]);
+    expect(battle.snapshot().nextSpawn).toEqual({ row: 2, ticksLeft: 420, armored: false });
+    expect(deploy(battle, 'oc_161:base', 1, 0)).toBe('out-of-bounds');
+    expect(deploy(battle, 'amber_sprout:base', 2, 0)).toBe('unknown-card');
+    expect(deploy(battle, 'oc_161:base', 2, 0)).toBe('insufficient');
+    run(battle, 89);
+    expect(battle.snapshot().drops).toHaveLength(0);
+    battle.step();
+    const sky = battle.snapshot().drops[0]!;
+    expect(sky).toMatchObject({ source: 'sky', landingY: 490, amount: 25 });
+    run(battle, 36);
+    const falling = battle.snapshot().drops[0]!;
+    expect(falling.y).toBeGreaterThan(sky.y);
+    expect(battle.command({ type: 'collect', x: sky.x, y: sky.y })).toBe('no-drop');
+    expect(battle.command({ type: 'collect', x: falling.x, y: falling.y })).toBe('ok');
+    expect(battle.snapshot().resource).toBe(75);
+    run(battle, 30 * 30 - 126);
+    expect(battle.snapshot()).toMatchObject({ spawned: 1, resource: 75, totalSpawns: 3 });
+    expect(content.levelById.get(level)?.waves.every(w => w.lane === 2 &&
+      w.prototypeId === 'clone_161' && !w.equipmentId)).toBe(true);
+  });
+
+  it('loses without input and never gains a single unit of passive income', () => {
     const battle = new Battle(content, level);
     run(battle, 3000);
     expect(battle.status).toBe('lost');
-    expect(battle.drainEvents().filter(e => e.type === 'guard')).toHaveLength(3);
+    expect(battle.drainEvents().filter(e => e.type === 'guard')).toHaveLength(1);
+    expect(battle.snapshot().resource).toBe(50);
   });
 
   it('wins reproducibly with the same commands at different frame rates and speeds', () => {
     const regular = play(1, 60, 2026);
     expect(regular.state.status).toBe('won');
-    expect(regular.state.tick).toBeGreaterThanOrEqual(60 * 30);
+    expect(regular.state.tick).toBeGreaterThanOrEqual(51 * 30);
     expect(regular.state.tick).toBeLessThanOrEqual(90 * 30);
-    expect(regular.events.some(e => e.type === 'armorBreak')).toBe(true);
+    expect(regular.events.some(e => e.type === 'armorBreak' || e.type === 'guard')).toBe(false);
+    expect(regular.events.filter(e => e.type === 'spawn').map(e => e.tick)).toEqual([420, 1080, 1530]);
     expect(play(2, 10, 2026)).toEqual(regular);
     expect(play(1, 24, 2026)).toEqual(regular);
     expect(play(1, 60, 2026)).toEqual(regular);

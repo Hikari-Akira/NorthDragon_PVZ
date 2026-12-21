@@ -130,12 +130,27 @@ async function runVisualVerification(
   // 1. Main menu screenshot & enter live empty battlefield
   await saveShot('00-main-menu.png');
   await win.webContents.executeJavaScript(
+    `document.getElementById('btn-open-almanac').click()`
+  );
+  await saveShot('00-oc-portrait.png');
+  const portraitOk = await win.webContents.executeJavaScript(
+    `document.querySelector('.pvz-almanac-name')?.textContent === '伊斯塔' &&
+     document.querySelectorAll('.pvz-almanac-card').length === 1 &&
+     document.querySelector('.oc-portrait')?.naturalWidth > 0 &&
+     document.querySelector('.pvz-almanac-avatar img')?.naturalWidth > 0`
+  );
+  await win.webContents.executeJavaScript(
+    `document.querySelector('[data-close="modal-almanac"]').click()`
+  );
+  await win.webContents.executeJavaScript(
     `document.getElementById('btn-start-lawn').click()`
   );
   await delay(250);
   const battleStartDebug = await readDebug();
   await saveShot('01-battle-start-empty.png');
 
+  // Preserve five-lane interaction coverage in the isolated F3 regression battle.
+  await win.webContents.executeJavaScript(`document.getElementById('btn-regression').click()`);
   // 2. Tactical pause + 0A.5 exclusivity / cooldown / double-shovel checks inside real live battle
   await clickWorld(1243, 42); // HUD Pause button
   await delay(150);
@@ -199,7 +214,8 @@ async function runVisualVerification(
   // Exercise defeat first, with no prior save in this verification run.
   await clickWorld(1510, 42);
   await win.webContents.executeJavaScript(
-    `document.getElementById('btn-reset-lawn').click()`
+    `document.getElementById('btn-back-title').click();
+     document.getElementById('btn-start-lawn').click()`
   );
   await clickWorld(1376, 42);
   const lossDeadline = Date.now() + 75000;
@@ -223,17 +239,12 @@ async function runVisualVerification(
   );
   await delay(150);
   const filesAfterRestart = fs.readdirSync(getSaveDir());
-  const defeatCleanOk = defeatDebug.includes('状态: lost') && defeatTitle === '防线失守' &&
+  const defeatCleanOk = defeatDebug.includes('资源: 50') && defeatDebug.includes('状态: lost') && defeatTitle === '防线失守' &&
     filesAfterDefeat.length === 0 && filesAfterRestart.length === 0 &&
     (await readDebug()).includes('状态: running');
 
   // Full live level_01_test victory playback at 2x speed with blur auto-pause check
   await clickWorld(1376, 42); // Speed 2x
-  await clickWorld(188, 69); // Amber (50) -> [0, 0]
-  await clickWorld(309, 226);
-  await clickWorld(362, 69); // Star (100) -> [2, 0]
-  await clickWorld(309, 490);
-
   const readTick = async () => {
     const txt = await readDebug();
     const match = /Tick:\s*(\d+)/.exec(txt);
@@ -245,6 +256,10 @@ async function runVisualVerification(
     while (Date.now() < deadline) {
       const t = await readTick();
       if (t >= targetTick) return t;
+      const positions = await win.webContents.executeJavaScript(
+        `JSON.parse(document.getElementById('debug-coord').dataset.drops)`
+      ) as [number, number][];
+      for (const [x, y] of positions) await moveWorld(x, y);
       const modalOpen = (await win.webContents.executeJavaScript(
         `!document.getElementById('modal-result').classList.contains('hidden')`
       )) as boolean;
@@ -254,8 +269,15 @@ async function runVisualVerification(
     return await readTick();
   };
 
-  // Wait for first armored wave + shots flying
-  await waitForTick(240, 12000);
+  // Play the same one-lane fight as the player. Never inject money or units.
+  await waitForTick(345, 15000);
+  const pickedUpDebug = await readDebug();
+  await clickWorld(188, 69);
+  await clickWorld(309, 358);
+  const lockedLaneDebug = await readDebug();
+  await clickWorld(309, 490);
+  const firstDeployDebug = await readDebug();
+  await waitForTick(490, 10000);
   await saveShot('03-live-combat-early.png');
 
   // Test blur auto-pause and no auto-resume on focus
@@ -282,17 +304,16 @@ async function runVisualVerification(
     `document.getElementById('btn-banner-resume').click()`
   );
 
-  // Deploy at ~27s and ~43s using the real HUD cards & canvas coordinates
-  await waitForTick(810, 22000);
+  await waitForTick(1190, 25000);
+  await clickWorld(188, 69);
+  await clickWorld(427, 490);
+  const secondDeployDebug = await readDebug();
+  await waitForTick(1250, 8000);
   await saveShot('05-live-combat-mid.png');
-  await clickWorld(362, 69); // Star -> [1, 0]
-  await clickWorld(309, 358);
-  const deploy27Debug = await readDebug();
-
-  await waitForTick(1290, 22000);
-  await clickWorld(362, 69); // Star -> [3, 0]
-  await clickWorld(309, 622);
-  const deploy43Debug = await readDebug();
+  const pickupsOk = pickedUpDebug.includes('资源: 100') &&
+    lockedLaneDebug.includes('守方: 0') && lockedLaneDebug.includes('选中: oc_161:base') &&
+    firstDeployDebug.includes('守方: 1') && firstDeployDebug.includes('资源: 0 ') &&
+    secondDeployDebug.includes('守方: 2') && secondDeployDebug.includes('资源: 0 ');
 
   // Wait for victory modal
   const victoryDeadline = Date.now() + 35000;
@@ -323,7 +344,7 @@ async function runVisualVerification(
     afterRestartDebug.includes('模式: battle') &&
     afterRestartDebug.includes('守方: 0') &&
     afterRestartDebug.includes('攻方: 0') &&
-    afterRestartDebug.includes('资源: 150');
+    afterRestartDebug.includes('资源: 50') && afterRestartDebug.includes('出场: 0/3');
 
   // Verify F3 isolated showcase shows real artwork AND missing-art placeholder with name & HP bar
   await win.webContents.executeJavaScript(
@@ -332,9 +353,9 @@ async function runVisualVerification(
   await delay(350);
   await saveShot('07-f3-showcase-missing-art.png');
 
-  // Switch back to live empty battle + toggle F3 grid overlay
+  // The five-lane test covers corner placements and cooldowns on a full deck.
   await win.webContents.executeJavaScript(
-    `document.getElementById('btn-toggle-scene').click()`
+    `document.getElementById('btn-regression').click()`
   );
   await delay(200);
   await clickWorld(1243, 42); // Pause for static grid overlay shot
@@ -533,7 +554,7 @@ async function runVisualVerification(
   const pausedAndExclusivityOk =
     battleStartDebug.includes('模式: battle') &&
     battleStartDebug.includes('守方: 0') &&
-    battleStartDebug.includes('出场: 0/5') &&
+    battleStartDebug.includes('出场: 0/3') &&
     pauseBannerVisible &&
     pausedTick >= 0 &&
     pausedBeforeDebug.includes('状态: paused(manual)') &&
@@ -583,8 +604,12 @@ async function runVisualVerification(
     blurTickBefore,
     blurTickAfterWait,
     blurTickAfterFocus,
-    deploy27Debug,
-    deploy43Debug,
+    pickedUpDebug,
+    lockedLaneDebug,
+    firstDeployDebug,
+    secondDeployDebug,
+    pickupsOk,
+    portraitOk,
     afterRestartDebug,
     matrixResults
   };
@@ -596,6 +621,8 @@ async function runVisualVerification(
 
   return (
     menuPauseOk &&
+    portraitOk &&
+    pickupsOk &&
     defeatCleanOk &&
     pausedAndExclusivityOk &&
     blurPauseOk &&
@@ -648,7 +675,7 @@ app.whenReady().then(() => {
                 img.onerror = () => res({ ok: false, w: 0, h: 0 });
                 img.src = src;
               });
-              const realImg = await loadImg('./assets/ocs/test_dragon.png');
+              const realImg = await loadImg('./assets/ocs/oc_161.png');
               const courtyardImg = await loadImg('./assets/backgrounds/courtyard-ground.png');
               const menuImg = await loadImg('./assets/backgrounds/main-menu.png');
               const missingImg = await loadImg('./assets/ocs/not_found_placeholder.png');

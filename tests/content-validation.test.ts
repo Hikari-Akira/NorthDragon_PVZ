@@ -3,7 +3,7 @@ import {
   loadBundledContent,
   validateAndBuildContent
 } from '@/content/registry';
-import { DefenderFormSchema } from '@/content/schemas';
+import { DefenderFormSchema, LevelConfigSchema } from '@/content/schemas';
 
 describe('content bundle & Zod validation', () => {
   it.each([
@@ -31,6 +31,24 @@ describe('content bundle & Zod validation', () => {
     expect(bundle.equipmentById.get('demo_helm')?.icon).toBe(
       './assets/equipment/demo_helm.png'
     );
+  });
+
+  it('rejects passive credit, bad sky schedules, locked lanes and invalid card sets', () => {
+    const bundle = loadBundledContent();
+    const level = bundle.levelById.get('level_01_test')!;
+    expect(LevelConfigSchema.safeParse({ ...level, ambientGainPerSec: 1 }).success).toBe(false);
+    expect(LevelConfigSchema.safeParse({
+      ...level, skyDrop: { firstSec: 1, intervalSec: 0, amount: 25 }
+    }).success).toBe(false);
+    const validate = (patch: object) => validateAndBuildContent({
+      ocs: bundle.ocs.map(data => ({ source: data.id, data })),
+      equipment: [],
+      levels: [{ source: 'level', data: { ...level, ...patch } }]
+    });
+    expect(() => validate({ activeLanes: [1] })).toThrow(/未开放行/);
+    expect(() => validate({ activeLanes: [2, 2] })).toThrow(/重复/);
+    expect(() => validate({ cards: ['bad:base'] })).toThrow(/未知出战卡/);
+    expect(() => validate({ cards: ['oc_161:base', 'oc_161:base'] })).toThrow(/重复/);
   });
 
   it('rejects duplicate OC IDs', () => {
@@ -102,7 +120,7 @@ describe('content bundle & Zod validation', () => {
               rows: 5,
               cols: 9,
               startingResource: 100,
-              ambientGainPerSec: 1,
+              ambientGainPerSec: 0,
               waves: [
                 {
                   timeSec: 1,

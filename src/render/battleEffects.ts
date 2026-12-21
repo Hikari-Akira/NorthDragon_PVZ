@@ -217,7 +217,7 @@ export class BattleEffects {
             x: event.x,
             y: footY - 118,
             vy: -58,
-            text: event.reward > 0 ? `破甲 +${event.reward}` : '破甲!',
+            text: '破甲!',
             color: '#f8fafc',
             life: 1.0,
             maxLife: 1.0,

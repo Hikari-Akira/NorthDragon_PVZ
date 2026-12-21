@@ -70,6 +70,8 @@ export const OcConfigSchema = z.object({
   author: z.string().min(1).optional(),
   description: z.string().min(1),
   artwork: RelativeAssetPathSchema,
+  portrait: RelativeAssetPathSchema.optional(),
+  facesLeft: z.boolean().optional(),
   themeColor: HexColorSchema,
   defenderForms: z.array(DefenderFormSchema),
   clonePrototype: ClonePrototypeSchema.optional()
@@ -98,8 +100,15 @@ export const LevelConfigSchema = z.object({
   name: z.string().min(1),
   rows: z.number().int().positive().default(5),
   cols: z.number().int().positive().default(9),
+  activeLanes: z.array(z.number().int().nonnegative()).nonempty().optional(),
+  cards: z.array(z.string().min(1)).min(1).max(8).optional(),
   startingResource: z.number().min(0),
-  ambientGainPerSec: z.number().min(0),
+  ambientGainPerSec: z.literal(0).optional(),
+  skyDrop: z.object({
+    firstSec: z.number().positive(),
+    intervalSec: z.number().positive(),
+    amount: z.number().int().positive()
+  }).strict().optional(),
   waves: z.array(WaveSpawnSchema)
 });
 

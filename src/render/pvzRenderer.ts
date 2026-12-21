@@ -4,7 +4,7 @@ import type {
   DefenderCardEntry
 } from '@/content/registry';
 import type { EquipmentConfig } from '@/content/schemas';
-import type { Drop, Projectile } from '@/core/battleTypes';
+import type { BattleSnapshot, Drop, Projectile } from '@/core/battleTypes';
 import { FIXED_TICK_RATE, LOGICAL_HEIGHT, LOGICAL_WIDTH, secondsToTicks } from '@/core/constants';
 import type { BattleEffects } from './battleEffects';
 import { AssetImageCache } from './imageCache';
@@ -42,6 +42,9 @@ export interface ClonePreviewUnit {
 }
 
 export interface PvzRenderInput {
+  cards?: readonly DefenderCardEntry[];
+  activeLanes?: readonly number[] | undefined;
+  nextSpawn?: BattleSnapshot['nextSpawn'];
   timeSec: number;
   content: ContentBundle;
   resource: number;
@@ -220,12 +223,14 @@ export class PvzRenderer {
     const previewMode = this.getCardPreviewMode(input);
 
     this.drawCourtyardBackground(ctx);
+    if (input.activeLanes) this.drawActiveLanes(ctx, input.activeLanes);
     if (input.showDebugGrid) {
       this.drawDebugGridOverlay(ctx);
     }
     this.drawTileHighlights(ctx, input, previewMode);
     this.drawLaneSweepers(ctx, input);
     this.drawDefendersAndGhost(ctx, input, previewMode);
+    this.drawIncoming(ctx, input);
     this.drawClones(ctx, input);
     this.drawProjectiles(ctx, input);
     this.drawSweeperDashes(ctx, input);
@@ -273,6 +278,67 @@ export class PvzRenderer {
     // Minimal clean fallback while image loads or if missing
     ctx.fillStyle = '#6db340';
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  }
+
+  private drawActiveLanes(ctx: CanvasRenderingContext2D, lanes: readonly number[]): void {
+    const { originX, originY, cellWidth, cellHeight, cols, rows } = DEFAULT_GRID_LAYOUT;
+    ctx.save();
+    for (let row = 0; row < rows; row++) {
+      const y = originY + row * cellHeight;
+      if (lanes.includes(row)) {
+        ctx.fillStyle = 'rgba(255, 251, 157, .08)';
+        fillRoundedRect(ctx, originX, y, cellWidth * cols, cellHeight, 14);
+        ctx.strokeStyle = 'rgba(255, 245, 174, .90)';
+        ctx.lineWidth = 3;
+        strokeRoundedRect(ctx, originX, y + 1, cellWidth * cols, cellHeight - 2, 14);
+        ctx.strokeStyle = 'rgba(255, 253, 214, .42)';
+        ctx.lineWidth = 2;
+        for (let col = 1; col < cols; col++) {
+          const x = originX + col * cellWidth;
+          ctx.beginPath();
+          ctx.moveTo(x, y + 6);
+          ctx.lineTo(x, y + cellHeight - 6);
+          ctx.stroke();
+        }
+      } else {
+        const shade = ctx.createLinearGradient(0, y, 0, y + cellHeight);
+        shade.addColorStop(0, lanes.includes(row - 1) ? 'rgba(16,40,32,.45)' : 'rgba(16,40,32,.23)');
+        shade.addColorStop(1, lanes.includes(row + 1) ? 'rgba(16,40,32,.45)' : 'rgba(16,40,32,.23)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, row === 0 ? 0 : y, LOGICAL_WIDTH, cellHeight +
+          (row === 0 ? originY : 0) + (row === rows - 1 ? LOGICAL_HEIGHT - y - cellHeight : 0));
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawIncoming(ctx: CanvasRenderingContext2D, input: PvzRenderInput): void {
+    const spawn = input.nextSpawn;
+    if (!spawn || spawn.ticksLeft > 6 * FIXED_TICK_RATE) return;
+    const { originY, cellHeight } = DEFAULT_GRID_LAYOUT;
+    const y = originY + (spawn.row + 0.5) * cellHeight;
+    const seconds = Math.ceil(spawn.ticksLeft / FIXED_TICK_RATE);
+    ctx.save();
+    ctx.translate(1342 + 4 * Math.sin(input.timeSec * 5), y);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(24, -25);
+    ctx.lineTo(165, -25);
+    ctx.lineTo(157, 0);
+    ctx.lineTo(165, 25);
+    ctx.lineTo(24, 25);
+    ctx.closePath();
+    ctx.fillStyle = '#953d37';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#ffe7a4';
+    ctx.stroke();
+    ctx.fillStyle = '#fff9da';
+    ctx.font = 'bold 21px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${spawn.armored ? '重甲' : '来敌'}  ${seconds} 秒`, 87, 0);
+    ctx.restore();
   }
 
   private drawTileHighlights(
@@ -441,6 +507,7 @@ export class PvzRenderer {
       timeSec: number;
       phaseOffset: number;
       flipHorizontal?: boolean;
+      echo?: boolean;
       alpha?: number;
       hpRatio?: number;
       hitFlash?: number;
@@ -478,6 +545,11 @@ export class PvzRenderer {
 
     if (assetState.status === 'loaded') {
       // Loaded artwork: feet sit on (0, 0); permanent name badge stays hidden
+      if (options.echo) {
+        ctx.filter = 'sepia(0.8) hue-rotate(225deg) saturate(3) brightness(0.77)';
+        ctx.shadowColor = '#512775';
+        ctx.shadowBlur = 7;
+      }
       ctx.drawImage(assetState.image, -size / 2, -size + 6, size, size);
       ctx.restore();
 
@@ -555,6 +627,7 @@ export class PvzRenderer {
           : 1;
       this.drawOcSpriteOrFallback(ctx, {
         artworkPath: unit.card.oc.artwork,
+        flipHorizontal: !!unit.card.oc.facesLeft,
         displayName: unit.card.oc.name,
         themeColor: unit.card.oc.themeColor,
         cx,
@@ -577,6 +650,7 @@ export class PvzRenderer {
         const footY = originY + row * cellHeight + cellHeight * 0.86;
         this.drawOcSpriteOrFallback(ctx, {
           artworkPath: selectedCard.oc.artwork,
+          flipHorizontal: !!selectedCard.oc.facesLeft,
           displayName: selectedCard.oc.name,
           themeColor: selectedCard.oc.themeColor,
           cx,
@@ -600,7 +674,7 @@ export class PvzRenderer {
     for (const clone of sorted) {
       const { prototype, oc } = clone.prototypeEntry;
       const artworkPath = prototype.artwork ?? oc.artwork;
-      const flipHorizontal = !prototype.artwork;
+      const flipHorizontal = !prototype.artwork && !oc.facesLeft;
       const footY = originY + clone.row * cellHeight + cellHeight * 0.86;
       const size = 110;
       const bob = Math.abs(Math.sin(input.timeSec * 3.1 + clone.row)) * 3;
@@ -623,6 +697,7 @@ export class PvzRenderer {
         timeSec: input.timeSec,
         phaseOffset: clone.row * 1.3,
         flipHorizontal,
+        echo: !prototype.artwork,
         hpRatio,
         hitFlash
       });
@@ -704,7 +779,11 @@ export class PvzRenderer {
       ctx.strokeStyle = INK_BROWN;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(shot.x, y, 11, 0, Math.PI * 2);
+      ctx.moveTo(shot.x + 15, y);
+      ctx.lineTo(shot.x - 1, y - 10);
+      ctx.lineTo(shot.x - 12, y);
+      ctx.lineTo(shot.x - 1, y + 10);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
@@ -727,11 +806,18 @@ export class PvzRenderer {
 
     for (const drop of drops) {
       const bob = Math.sin(input.timeSec * 4 + drop.id) * 4;
-      const nearExpiry = drop.autoTick - tick <= 18;
+      const nearExpiry = drop.expiresTick - tick <= 2 * FIXED_TICK_RATE;
       const pulse = nearExpiry ? 1 + Math.sin(input.timeSec * 18) * 0.12 : 1;
       const y = drop.y + bob;
 
       ctx.save();
+      if (tick < drop.landTick && drop.source === 'sky') {
+        ctx.fillStyle = 'rgba(69, 46, 8, .24)';
+        ctx.beginPath();
+        ctx.ellipse(drop.x, drop.landingY + 22, 20, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (nearExpiry) ctx.globalAlpha = .74 + .26 * Math.sin(input.timeSec * 12);
       ctx.translate(drop.x, y);
       ctx.scale(pulse, pulse);
 
@@ -761,7 +847,7 @@ export class PvzRenderer {
       ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`+${drop.amount}`, 0, 27);
+      ctx.fillText(String(drop.amount), 0, 27);
       ctx.restore();
     }
   }
@@ -870,6 +956,63 @@ export class PvzRenderer {
     }
   }
 
+  private drawTactics(
+    ctx: CanvasRenderingContext2D, input: PvzRenderInput, cards: readonly DefenderCardEntry[]
+  ): void {
+    const start = getCardSlotRect(cards.length).x + 6;
+    const width = HUD_LAYOUT.seedBank.x + HUD_LAYOUT.seedBank.w - start - 14;
+    const card = cards.find(c => c.cardId === input.selectedCardId) ??
+      cards.find((_, i) => input.hoverWorld && pointInRect(input.hoverWorld, getCardSlotRect(i))) ??
+      cards[0];
+    if (!card) return;
+    const form = card.form;
+    const cooldown = input.cooldownTicks?.[card.cardId] ?? 0;
+    const missing = form.cost - input.resource;
+    const occupied = input.hoverGrid && input.placedUnits.some(u =>
+      u.row === input.hoverGrid?.row && u.col === input.hoverGrid.col);
+    const role = form.archetype === 'shooter' ? '射手' : form.archetype === 'producer' ? '产费' : '阻挡';
+    let title = `${card.oc.name}  ·  ${role}`;
+    let line: string;
+    if (input.shovelActive) {
+      title = '撤回';
+      line = '点选己方角色，返还一半日光。右键取消。';
+    } else if (input.selectedCardId) {
+      title += '  ·  选择位置';
+      line = occupied ? '这里已经有人了，换个空格吧。'
+        : '点击亮起的草地部署，右键取消。';
+    } else if (cooldown) {
+      title += '  ·  冷却中';
+      line = form.archetype === 'shooter'
+        ? '同一行可以放多名射手，一起拦住复制体。'
+        : '卡片冷却结束后，可以再次部署。';
+    } else if (missing > 0) {
+      title += `  ·  还差 ${missing} 日光`;
+      line = input.isPaused ? '继续战斗后，划过或点击日光即可收集。'
+        : '鼠标划过或点击金色日光即可收集，别让它消失。';
+    } else if (form.archetype === 'shooter') {
+      title += '  ·  可部署';
+      line = input.placedUnits.length
+        ? '点击左侧卡片，再选一个空格补充火力。'
+        : '点击左侧卡片，再点亮起的一行。靠左放，能多打几次。';
+    } else {
+      line = form.archetype === 'producer'
+        ? `每 ${form.params.produceIntervalSec} 秒产出 ${form.params.produceAmount} 日光，划过收集。`
+        : '放在射手前方，拦住同一行的来敌。';
+    }
+    ctx.save();
+    ctx.fillStyle = 'rgba(44, 22, 7, .68)';
+    fillRoundedRect(ctx, start, 23, width, 91, 9);
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffe098';
+    ctx.font = 'bold 23px "Microsoft YaHei", sans-serif';
+    ctx.fillText(title, start + 20, 50, width - 40);
+    ctx.fillStyle = '#fff8dd';
+    ctx.font = 'bold 18px "Microsoft YaHei", sans-serif';
+    ctx.fillText(line, start + 20, 87, width - 40);
+    ctx.restore();
+  }
+
   private drawSeedBankHud(
     ctx: CanvasRenderingContext2D,
     input: PvzRenderInput
@@ -924,20 +1067,13 @@ export class PvzRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(String(input.resource), orbCenterX, sunRect.y + 78);
 
-    // 8 Seed Packet Slots
+    const cards = input.cards ?? input.content.defenderCards;
+    if (cards.length <= 3 && input.cards) this.drawTactics(ctx, input, cards);
+
     for (let i = 0; i < HUD_LAYOUT.cardSlotCount; i++) {
       const slot = getCardSlotRect(i);
-      const card = input.content.defenderCards[i];
-
-      if (!card) {
-        // Quiet recessed empty wood slot
-        ctx.fillStyle = 'rgba(46, 25, 10, 0.36)';
-        fillRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, 7);
-        ctx.strokeStyle = 'rgba(30, 15, 4, 0.42)';
-        ctx.lineWidth = 1.5;
-        strokeRoundedRect(ctx, slot.x, slot.y, slot.w, slot.h, 7);
-        continue;
-      }
+      const card = cards[i];
+      if (!card) break;
 
       const isSelected = input.selectedCardId === card.cardId;
       const isHovered =
@@ -999,9 +1135,11 @@ export class PvzRenderer {
       ctx.save();
       if (!usable) ctx.globalAlpha = 0.55;
       if (artState.status === 'loaded') {
-        const iconSize = 56;
+        const iconSize = 60;
         ctx.drawImage(
           artState.image,
+          artState.image.naturalWidth * 0.15, 0,
+          artState.image.naturalWidth * 0.70, artState.image.naturalHeight * 0.70,
           cardRect.x + (cardRect.w - iconSize) / 2,
           cardRect.y + 8,
           iconSize,
