@@ -68,6 +68,7 @@ export class CourtyardMusic {
   private isActive = false;
   private isPaused = false;
   private isMuted = false;
+  private isGainActive = false;
   private isFinalWave = false;
 
   constructor(private readonly getOutput: () => MusicOutput | null) {}
@@ -97,6 +98,7 @@ export class CourtyardMusic {
 
     const output = this.getOutput();
     if (!output || output.context.state !== 'running') {
+      this.isGainActive = false;
       this.clearTimer();
       return;
     }
@@ -104,21 +106,24 @@ export class CourtyardMusic {
     this.ensureNodes(output);
 
     if (state.muted) {
+      this.isGainActive = false;
       this.setGainImmediate(0);
       this.clearTimer();
       return;
     }
 
     if (state.paused) {
-      if (!wasPaused || !wasActive || prevMuted) {
+      if (!wasPaused || !wasActive || prevMuted || this.isGainActive) {
         this.fadeGainTo(0, 0.16);
       }
+      this.isGainActive = false;
       this.clearTimer();
       return;
     }
 
-    if (!wasActive || wasPaused || prevMuted) {
+    if (!this.isGainActive) {
       this.fadeGainTo(MUSIC_GAIN, prevMuted ? 0.06 : 0.22);
+      this.isGainActive = true;
     }
 
     if (this.timerId === null) {
@@ -129,6 +134,7 @@ export class CourtyardMusic {
   stop(): void {
     this.isActive = false;
     this.isPaused = false;
+    this.isGainActive = false;
     this.step = 0;
     this.clearTimer();
     this.setGainImmediate(0);
@@ -165,6 +171,7 @@ export class CourtyardMusic {
     gain.gain.value = 0;
     gain.connect(output.bus);
     this.musicGain = gain;
+    this.isGainActive = false;
     this.noiseBuffer = this.buildNoiseBuffer(output.context);
   }
 

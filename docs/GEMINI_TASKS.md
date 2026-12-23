@@ -1,8 +1,17 @@
 # Gemini 协作记录
 
-## 当前开发任务 · 0C.3 庭院初巡的节奏与波次进度（已完成，待 Codex 复核）
+## 当前开发任务 · 0C.3 复核后的修订（已完成，待 Codex 复核）
 
-**Gemini 已完成节奏调参、基于模拟 tick 的波次进度/旗帜/预警改造及原创循环配乐接入，交由 Codex 复核。**
+Codex 已复核 `00e6b09`。射速、移速、五名敌人的排期和按波次推进的方向保留。以下四项修订已全部完成（`npm.cmd run check` 通过）：
+
+1. **修复配乐延迟启动时无声**（[courtyardMusic.ts](../src/render/courtyardMusic.ts)）：新增 `isGainActive` 状态并在输出未就绪、新建节点、静音、暂停、停止时重置，确保输出从无/`suspended` 变为 `running` 时必触发非零淡入（`0.85`），静音/暂停优先，始终保持单定时器。已在 [courtyard.test.ts](../tests/courtyard.test.ts) 补测 `null -> suspended -> running` 直接解锁、静音归零、暂停/恢复与中途挂起恢复。
+2. **让大波预警在操作中仍可见**（[firstCourtyard.ts](../src/render/firstCourtyard.ts)）：将 `finalWaveWarning` / `approachingWave` 预警提前至 `shovelActive`、`selectedCardId`、反馈与 `cleared` 判定之前，保留当前选择与落位预览，复玩可见、开波即收。已在 [courtyard.test.ts](../tests/courtyard.test.ts) 覆盖 `39.6s–43s` 全部 102 个逻辑帧（选卡、持铲、费用不足、冷却、复玩）与 `43s` 开波收起。
+3. **把末波状态说清楚**（[pvzRenderer.ts](../src/render/pvzRenderer.ts)）：在 `waveState.finalWaveStarted && waveState.markers.length > 0 && input.status !== 'won'` 时，进度条旁标签显示 `${levelName} · 最后一波`，胜利走满 100% 后恢复关卡名；无标记旧关不受影响。
+4. **去掉波次表逐帧重复排序与重复计算**（[waveProgress.ts](../src/core/waveProgress.ts)、[gameApp.ts](../src/app/gameApp.ts)）：拆分 `compileWaveSchedule` 与 `evaluateWaveProgress`，在启动时按关卡预编译一次（`waveSchedules` Map），每帧只算一次 `waveState` 并共享给 `syncBattleMusic(waveState)` 与 `renderer.render(...)`；失焦/切后台仍即时暂停配乐。
+
+## 0C.3 首次交付 · 庭院初巡的节奏与波次进度
+
+Gemini 已交付节奏调参、波次进度、旗帜、预警和原创循环配乐的首版实现。
 
 ### 0C.3 与配乐交付摘要（Gemini Helium）
 
@@ -28,7 +37,7 @@
 
 同步内容校验与 `docs/OC_SPEC.md`。修正 `tests/battle-replay.test.ts`、`tests/battle-session.test.ts`、`tests/courtyard.test.ts` 和 `electron/main.ts` 中绑定旧三人排期的断言与等待。覆盖正常补防、空场失败和多旗进度。用同一组大波时间、不同敌人数的合成数据确认进度一致。运行 `npm.cmd run check`，简述最终数值和结果即可。无需单独试玩报告、另发试玩包或让制作人逐项验收。工作文件放 E 盘。
 
-## 接续任务 · 庭院初巡的原创战斗配乐
+## 首次交付范围 · 庭院初巡的原创战斗配乐
 
 接入首关的原创循环配乐。以轻拨弦、木质短音和少量钟琴写一段有前后变化的短曲，进入末波时加入轻打击乐。保留已有的拾取、命中和结算音效。不要使用现成游戏的录音或旋律。
 

@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadBundledContent } from '@/content/registry';
 import { BattleSession } from '@/app/battleSession';
-import { computeWaveProgress } from '@/core/waveProgress';
+import {
+  compileWaveSchedule,
+  computeWaveProgress,
+  evaluateWaveProgress,
+  WAVE_WARNING_LEAD_TICKS
+} from '@/core/waveProgress';
 import type { PvzRenderInput } from '@/render/pvzRenderer';
 import { castPose, firstTip } from '@/render/firstCourtyard';
 import { getShovelSlot, getCardSlotRect, pointInRect } from '@/render/viewport';
@@ -52,6 +57,27 @@ describe('first courtyard', () => {
     expect(staggeredState.finalWaveStarted).toBe(true);
     expect(firstTip({ ...scene, cleared: true, waveState: staggeredState })).toBeNull();
     expect(firstTip({ ...scene, cleared: true, waveState: warningState, status: 'won' })).toBeNull();
+
+    // All 102 warning ticks keep the urgent cue visible even while holding a card, shovel, or feedback.
+    const compiled = compileWaveSchedule(level);
+    const startTick = 43 * 30 - WAVE_WARNING_LEAD_TICKS;
+    expect(WAVE_WARNING_LEAD_TICKS).toBe(102);
+    for (let tick = startTick; tick < 43 * 30; tick++) {
+      const ws = evaluateWaveProgress(compiled, tick, 'running');
+      expect(firstTip({ ...scene, waveState: ws, selectedCardId: card.cardId }))
+        .toMatchObject({ text: '最后一波即将来袭！', urgent: true, focus: 'entry' });
+      expect(firstTip({ ...scene, waveState: ws, shovelActive: true }))
+        .toMatchObject({ text: '最后一波即将来袭！', urgent: true, focus: 'entry' });
+      expect(firstTip({
+        ...scene, waveState: ws, resource: 0, feedbackKind: 'insufficient', cleared: true
+      })).toMatchObject({ text: '最后一波即将来袭！', urgent: true, focus: 'entry' });
+      expect(firstTip({
+        ...scene, waveState: ws, cooldownTicks: { [card.cardId]: 60 }, feedbackKind: 'cooldown'
+      })).toMatchObject({ text: '最后一波即将来袭！', urgent: true, focus: 'entry' });
+    }
+    expect(firstTip({
+      ...scene, waveState: evaluateWaveProgress(compiled, 43 * 30, 'running'), cleared: true
+    })).toBeNull();
   });
 
   it('computes identical multi-flag progress for levels sharing major wave times regardless of enemy count', () => {
@@ -238,5 +264,78 @@ describe('first courtyard', () => {
     expect(vi.getTimerCount()).toBe(1);
     music.dispose();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('fades courtyard music in when audio output becomes ready after the first active frames', () => {
+    vi.useFakeTimers();
+    const oscStarts = vi.fn();
+    const makeParam = () => ({
+      value: 1,
+      cancelScheduledValues: vi.fn(),
+      setValueAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn()
+    });
+    const musicGainParam = makeParam();
+    const mockContext = {
+      state: 'suspended' as 'suspended' | 'running',
+      currentTime: 0,
+      sampleRate: 22050,
+      createGain: vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn(), gain: musicGainParam })),
+      createOscillator: vi.fn(() => ({
+        type: 'sine',
+        connect: vi.fn(),
+        frequency: makeParam(),
+        start: oscStarts,
+        stop: vi.fn()
+      }))
+    };
+    const mockBus = { connect: vi.fn(), gain: makeParam() };
+    let ready = false;
+    const music = new CourtyardMusic(() =>
+      ready
+        ? { context: mockContext as unknown as AudioContext, bus: mockBus as unknown as GainNode }
+        : null
+    );
+
+    // Output missing on initial frame, then suspended on subsequent frames.
+    music.sync({ active: true, paused: false, muted: false, finalWave: false });
+    ready = true;
+    music.sync({ active: true, paused: false, muted: false, finalWave: false });
+    expect(oscStarts).not.toHaveBeenCalled();
+    expect(music.running).toBe(false);
+
+    // Direct transition to running (never muted) must still fade in to a non-zero target with one timer.
+    mockContext.state = 'running';
+    music.sync({ active: true, paused: false, muted: false, finalWave: false });
+    music.sync({ active: true, paused: false, muted: false, finalWave: false });
+    expect(music.running).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(musicGainParam.linearRampToValueAtTime).toHaveBeenCalledWith(0.85, expect.any(Number));
+    expect(oscStarts).toHaveBeenCalled();
+
+    // Muting after startup immediately silences gain and clears the timer; unmuting fades back up.
+    music.sync({ active: true, paused: false, muted: true, finalWave: false });
+    expect(music.running).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(musicGainParam.value).toBe(0);
+    musicGainParam.linearRampToValueAtTime.mockClear();
+    music.sync({ active: true, paused: false, muted: false, finalWave: false });
+    expect(music.running).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(musicGainParam.linearRampToValueAtTime).toHaveBeenCalledWith(0.85, expect.any(Number));
+
+    // If audio temporarily suspends again and returns, it must fade back in without duplicate timers.
+    mockContext.state = 'suspended';
+    music.sync({ active: true, paused: false, muted: false, finalWave: false });
+    expect(music.running).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    musicGainParam.linearRampToValueAtTime.mockClear();
+    mockContext.state = 'running';
+    music.sync({ active: true, paused: false, muted: false, finalWave: false });
+    expect(music.running).toBe(true);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(musicGainParam.linearRampToValueAtTime).toHaveBeenCalledWith(0.85, expect.any(Number));
+    music.dispose();
   });
 });

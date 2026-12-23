@@ -13,9 +13,17 @@ export interface WaveMarker {
   isFinal: boolean;
 }
 
+export interface CompiledWaveSchedule {
+  hasWaves: boolean;
+  hasExplicitMajor: boolean;
+  horizonTick: number;
+  markers: readonly WaveMarker[];
+  finalMarker: WaveMarker | null;
+}
+
 export interface WaveProgressState {
   ratio: number;
-  markers: WaveMarker[];
+  markers: readonly WaveMarker[];
   reachedCount: number;
   approachingWave: WaveMarker | null;
   finalWaveWarning: boolean;
@@ -23,23 +31,19 @@ export interface WaveProgressState {
 }
 
 /**
- * Pure schedule-based progress shared by the progress bar, wave warning banner
- * and courtyard music. Completely independent of enemy count, damage, or kills.
+ * Pre-sorts and extracts major-wave markers once per level so per-frame
+ * rendering and music updates never re-sort the spawn schedule.
  */
-export function computeWaveProgress(
-  level: Pick<LevelConfig, 'waves'>,
-  tick: number,
-  status: BattleStatus = 'running'
-): WaveProgressState {
+export function compileWaveSchedule(
+  level: Pick<LevelConfig, 'waves'>
+): CompiledWaveSchedule {
   if (!level.waves.length) {
-    const won = status === 'won';
     return {
-      ratio: won ? 1 : 0,
+      hasWaves: false,
+      hasExplicitMajor: false,
+      horizonTick: 0,
       markers: [],
-      reachedCount: 0,
-      approachingWave: null,
-      finalWaveWarning: false,
-      finalWaveStarted: won
+      finalMarker: null
     };
   }
 
@@ -75,21 +79,49 @@ export function computeWaveProgress(
         : ACTIVE_FINAL_HOLD_RATIO
   }));
 
+  return {
+    hasWaves: true,
+    hasExplicitMajor,
+    horizonTick,
+    markers,
+    finalMarker: markers.length > 0 ? markers[markers.length - 1]! : null
+  };
+}
+
+/**
+ * Pure schedule-based progress shared by the progress bar, wave warning banner
+ * and courtyard music. Completely independent of enemy count, damage, or kills.
+ */
+export function evaluateWaveProgress(
+  schedule: CompiledWaveSchedule,
+  tick: number,
+  status: BattleStatus = 'running'
+): WaveProgressState {
+  if (!schedule.hasWaves) {
+    const won = status === 'won';
+    return {
+      ratio: won ? 1 : 0,
+      markers: [],
+      reachedCount: 0,
+      approachingWave: null,
+      finalWaveWarning: false,
+      finalWaveStarted: won
+    };
+  }
+
   const safeTick = Math.max(0, tick);
   let ratio: number;
   if (status === 'won') {
     ratio = 1;
-  } else if (horizonTick <= 0) {
-    ratio = ACTIVE_FINAL_HOLD_RATIO;
-  } else if (safeTick >= horizonTick) {
+  } else if (schedule.horizonTick <= 0 || safeTick >= schedule.horizonTick) {
     ratio = ACTIVE_FINAL_HOLD_RATIO;
   } else {
-    ratio = (safeTick / horizonTick) * ACTIVE_FINAL_HOLD_RATIO;
+    ratio = (safeTick / schedule.horizonTick) * ACTIVE_FINAL_HOLD_RATIO;
   }
 
   let reachedCount = 0;
   let approachingWave: WaveMarker | null = null;
-  for (const marker of markers) {
+  for (const marker of schedule.markers) {
     if (safeTick >= marker.atTick) {
       reachedCount++;
     } else if (
@@ -102,7 +134,7 @@ export function computeWaveProgress(
     }
   }
 
-  const finalMarker = markers.length > 0 ? markers[markers.length - 1]! : null;
+  const finalMarker = schedule.finalMarker;
   const finalWaveWarning = Boolean(
     finalMarker &&
       status !== 'won' &&
@@ -110,16 +142,24 @@ export function computeWaveProgress(
       safeTick < finalMarker.atTick &&
       finalMarker.atTick - safeTick <= WAVE_WARNING_LEAD_TICKS
   );
-  const finalWaveStarted = hasExplicitMajor
+  const finalWaveStarted = schedule.hasExplicitMajor
     ? Boolean(finalMarker && safeTick >= finalMarker.atTick)
-    : safeTick >= horizonTick;
+    : safeTick >= schedule.horizonTick;
 
   return {
     ratio,
-    markers,
+    markers: schedule.markers,
     reachedCount,
     approachingWave,
     finalWaveWarning,
     finalWaveStarted
   };
+}
+
+export function computeWaveProgress(
+  level: Pick<LevelConfig, 'waves'>,
+  tick: number,
+  status: BattleStatus = 'running'
+): WaveProgressState {
+  return evaluateWaveProgress(compileWaveSchedule(level), tick, status);
 }

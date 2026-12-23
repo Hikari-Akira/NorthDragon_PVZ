@@ -107,6 +107,9 @@ export function firstTip(input: PvzRenderInput): Tip | null {
   const cd = input.cooldownTicks?.[card.cardId] ?? 0;
   const wait = (input.nextSpawn?.ticksLeft ?? Infinity) / FIXED_TICK_RATE;
   const enemy = input.previewClones.length > 0;
+  // Urgent wave warnings always stay visible during card/shovel use and replay, without clearing selection.
+  if (input.waveState?.finalWaveWarning) return { text: '最后一波即将来袭！', urgent: true, focus: 'entry' };
+  if (input.waveState?.approachingWave) return { text: '一大波敌人正在接近！', urgent: true, focus: 'entry' };
   if (input.shovelActive) return { text: '点己方射手撤回，返还一半 GP。右键取消' };
   if (input.selectedCardId) {
     if (input.cleared) return null;
@@ -116,8 +119,6 @@ export function firstTip(input: PvzRenderInput): Tip | null {
   }
   if (input.feedbackKind === 'cooldown' && cd) return { text: '卡片还要 ' + Math.ceil(cd / FIXED_TICK_RATE) + ' 秒' };
   if (input.feedbackKind === 'insufficient' && missing > 0) return { text: '还差 ' + missing + ' GP，划过金币就能拾取', focus: 'coin' };
-  if (input.waveState?.finalWaveWarning) return { text: '最后一波即将来袭！', urgent: true, focus: 'entry' };
-  if (input.waveState?.approachingWave) return { text: '一大波敌人正在接近！', urgent: true, focus: 'entry' };
   if (input.guardAvailable && !input.guardAvailable.some(Boolean)) return { text: '守卫已经出动，别让敌人再靠近庭院', urgent: true };
   if (input.cleared) return null;
   if (!count && !cd && missing <= 0) return { text: '点击左上角的伊斯塔卡片', focus: 'slot' };

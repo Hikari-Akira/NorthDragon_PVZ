@@ -6,7 +6,12 @@ import { loadBundledContent, type ContentBundle } from '@/content/registry';
 import { BattleSound } from '@/render/battleSound';
 import { CourtyardMusic } from '@/render/courtyardMusic';
 import { FIXED_TICK_RATE } from '@/core/constants';
-import { computeWaveProgress } from '@/core/waveProgress';
+import {
+  compileWaveSchedule,
+  evaluateWaveProgress,
+  type CompiledWaveSchedule,
+  type WaveProgressState
+} from '@/core/waveProgress';
 import {
   PvzRenderer,
   type ClonePreviewUnit,
@@ -326,6 +331,15 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   const sound = new BattleSound();
   const music = new CourtyardMusic(() => sound.getOutput());
+  const waveSchedules = new Map<string, CompiledWaveSchedule>();
+  for (const lvl of content.levels) {
+    waveSchedules.set(lvl.id, compileWaveSchedule(lvl));
+  }
+  const getWaveState = (snap: BattleSession['currentSnapshot']): WaveProgressState | undefined => {
+    if (!snap) return undefined;
+    const schedule = waveSchedules.get(snap.levelId);
+    return schedule ? evaluateWaveProgress(schedule, snap.tick, snap.status) : undefined;
+  };
   const enableSound = () => {
     if (!currentSave.settings.muted) sound.enable();
   };
@@ -687,10 +701,8 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     void refreshSaveInfo();
   });
 
-  const syncBattleMusic = () => {
+  const syncBattleMusic = (waveState?: WaveProgressState) => {
     const snap = session.currentSnapshot;
-    const lvl = snap ? content.levelById.get(snap.levelId) : undefined;
-    const ws = snap && lvl ? computeWaveProgress(lvl, snap.tick, snap.status) : undefined;
     music.sync({
       active:
         session.mode === 'battle' &&
@@ -699,13 +711,13 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         menuOverlay.classList.contains('hidden'),
       paused: snap?.status === 'paused',
       muted: currentSave.settings.muted,
-      finalWave: Boolean(ws?.finalWaveStarted)
+      finalWave: Boolean(waveState?.finalWaveStarted)
     });
   };
 
   window.addEventListener('blur', () => {
     if (session.handleWindowBlur()) {
-      syncBattleMusic();
+      syncBattleMusic(getWaveState(session.currentSnapshot));
       syncPauseBanner();
       refreshDebugLine();
     }
@@ -713,7 +725,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && session.handleWindowBlur()) {
-      syncBattleMusic();
+      syncBattleMusic(getWaveState(session.currentSnapshot));
       syncPauseBanner();
       refreshDebugLine();
     }
@@ -876,12 +888,9 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   const frame = (now: number) => {
     const { snapshot, justFinished, events } = session.advanceFrame(now);
     const activeLevel = snapshot ? content.levelById.get(snapshot.levelId) : undefined;
-    const waveState =
-      snapshot && activeLevel
-        ? computeWaveProgress(activeLevel, snapshot.tick, snapshot.status)
-        : undefined;
+    const waveState = getWaveState(snapshot);
     sound.play(events, currentSave.settings.muted);
-    syncBattleMusic();
+    syncBattleMusic(waveState);
     if (justFinished) {
       showResultModal(justFinished);
     }

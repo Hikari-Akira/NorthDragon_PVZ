@@ -1425,8 +1425,13 @@ export class PvzRenderer {
       ctx.restore();
     }
 
-    // Subtle dark pill behind level name (kill/spawn totals stay in result modal & F3)
-    const labelText = input.levelName;
+    // Show final-wave status after the final flag rises until victory finishes the bar.
+    const labelText =
+      waveState?.finalWaveStarted &&
+      waveState.markers.length > 0 &&
+      input.status !== 'won'
+        ? `${input.levelName} · 最后一波`
+        : input.levelName;
     ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
     const textW = ctx.measureText(labelText).width + 20;
     const pillGap = waveState && waveState.markers.length > 0 ? 24 : 12;
