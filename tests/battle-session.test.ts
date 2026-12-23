@@ -60,7 +60,7 @@ describe('BattleSession integration and UX guards', () => {
     // Drain events once on frame and verify paused deploy/withdraw effects play immediately.
     session.advanceFrame(300);
     expect(session.currentSnapshot?.tick).toBe(0);
-    expect(session.effects.floatingTexts.some((t) => t.text === '+25')).toBe(true);
+    expect(session.effects.floatingTexts.some((t) => t.text === '+25 GP')).toBe(true);
   });
 
   it('auto-pauses on blur, discards pause gaps even without an intervening frame, and caps huge frame stalls', () => {
@@ -178,14 +178,14 @@ describe('BattleSession integration and UX guards', () => {
 
     fx.consumeEvents(events, tinyBundle, snap);
     expect(fx.brokenHelms).toHaveLength(1);
-    expect(fx.flyingOrbs).toHaveLength(0);
+    expect(fx.flyingCoins).toHaveLength(0);
     expect(fx.floatingTexts.some((t) => t.text === '破甲!')).toBe(true);
     expect(fx.burstPuffs.some((p) => p.kind === 'death')).toBe(true);
     expect(fx.burstPuffs.find(p => p.kind === 'death')?.color).toBe('#3b82f6');
 
     fx.clear();
     expect(fx.brokenHelms).toHaveLength(0);
-    expect(fx.flyingOrbs).toHaveLength(0);
+    expect(fx.flyingCoins).toHaveLength(0);
     expect(fx.floatingTexts).toHaveLength(0);
     expect(fx.burstPuffs).toHaveLength(0);
   });

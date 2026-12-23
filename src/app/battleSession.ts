@@ -6,7 +6,7 @@ import {
 } from '@/app/previewState';
 import type { ContentBundle } from '@/content/registry';
 import { Battle } from '@/core/battle';
-import type { BattleSnapshot, CommandResult } from '@/core/battleTypes';
+import type { BattleEvent, BattleSnapshot, CommandResult } from '@/core/battleTypes';
 import { BattleEffects } from '@/render/battleEffects';
 import type { ClonePreviewUnit, PlacedPreviewUnit } from '@/render/pvzRenderer';
 import {
@@ -69,6 +69,7 @@ export function createShowcaseClones(
 }
 
 export interface FrameAdvanceResult {
+  events: readonly BattleEvent[];
   snapshot: BattleSnapshot | null;
   justFinished: 'won' | 'lost' | null;
 }
@@ -429,7 +430,7 @@ export class BattleSession {
     this.effects.update(wallDtMs / 1000);
 
     if (this.mode !== 'battle' || !this.battle || !this.clock) {
-      return { snapshot: null, justFinished: null };
+      return { snapshot: null, justFinished: null, events: [] };
     }
 
     this.clock.frame(nowMs, this.speedMultiplier);
@@ -450,6 +451,6 @@ export class BattleSession {
       justFinished = snapshot.status;
     }
 
-    return { snapshot, justFinished };
+    return { snapshot, justFinished, events };
   }
 }

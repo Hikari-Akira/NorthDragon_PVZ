@@ -57,6 +57,7 @@ async function runVisualVerification(
   log('start runVisualVerification');
 
   let latestFrame: Electron.NativeImage | null = null;
+  win.webContents.setAudioMuted(true);
   win.webContents.setFrameRate(30);
   win.webContents.on('paint', (_event, _dirty, image) => {
     latestFrame = image;
@@ -66,7 +67,9 @@ async function runVisualVerification(
     log(`capture ${filename}`);
     await delay(420);
     const img = latestFrame ?? (await win.webContents.capturePage());
-    fs.writeFileSync(path.join(outDir, filename), img.toPNG());
+    const png = img.toPNG();
+    fs.writeFileSync(path.join(outDir, filename), png);
+    return png;
   };
 
   const toClientDipPoint = async (worldX: number, worldY: number) => {
@@ -128,7 +131,7 @@ async function runVisualVerification(
   await delay(900);
 
   // 1. Main menu screenshot & enter live empty battlefield
-  await saveShot('00-main-menu.png');
+  const menuShot = await saveShot('00-main-menu.png');
   await win.webContents.executeJavaScript(
     `document.getElementById('btn-open-almanac').click()`
   );
@@ -147,11 +150,17 @@ async function runVisualVerification(
   );
   await delay(250);
   const battleStartDebug = await readDebug();
-  await saveShot('01-battle-start-empty.png');
+  const courtyardShot = await saveShot('01-battle-start-empty.png');
+  await delay(2300);
+  const coinShot = await saveShot('01-first-gold.png');
+  const firstCoinDebug = await readDebug();
+  const openingOk = !courtyardShot.equals(menuShot) && !coinShot.equals(courtyardShot) &&
+    firstCoinDebug.includes('掉落: 1') && firstCoinDebug.includes('资源: 50');
+  log(`Opening frames updated: ${openingOk}; ${firstCoinDebug}`);
 
   // Preserve five-lane interaction coverage in the isolated F3 regression battle.
   await win.webContents.executeJavaScript(`document.getElementById('btn-regression').click()`);
-  // 2. Tactical pause + 0A.5 exclusivity / cooldown / double-shovel checks inside real live battle
+  // 2. Tactical pause, exclusive selection, cooldown and double-shovel checks.
   await clickWorld(1243, 42); // HUD Pause button
   await delay(150);
   const pausedBeforeDebug = await readDebug();
@@ -230,6 +239,12 @@ async function runVisualVerification(
   if (!defeatVisible) throw new Error('Empty battle failed to reach the result screen');
   await saveShot('09-defeat-modal.png');
   const defeatDebug = await readDebug();
+  const goldLabel = await win.webContents.executeJavaScript(
+    `document.getElementById('result-resource').textContent`
+  );
+  const defeatHint = await win.webContents.executeJavaScript(
+    `document.querySelector('#result-note:not(.hidden)')?.textContent`
+  );
   const defeatTitle = await win.webContents.executeJavaScript(
     `document.getElementById('result-title').textContent`
   );
@@ -239,7 +254,8 @@ async function runVisualVerification(
   );
   await delay(150);
   const filesAfterRestart = fs.readdirSync(getSaveDir());
-  const defeatCleanOk = defeatDebug.includes('资源: 50') && defeatDebug.includes('状态: lost') && defeatTitle === '防线失守' &&
+  const defeatCleanOk = !!defeatHint?.includes('金币') &&
+    goldLabel === '50 GP' && defeatDebug.includes('资源: 50') && defeatDebug.includes('状态: lost') && defeatTitle === '防线失守' &&
     filesAfterDefeat.length === 0 && filesAfterRestart.length === 0 &&
     (await readDebug()).includes('状态: running');
 
@@ -270,14 +286,14 @@ async function runVisualVerification(
   };
 
   // Play the same one-lane fight as the player. Never inject money or units.
-  await waitForTick(345, 15000);
+  await waitForTick(248, 15000);
   const pickedUpDebug = await readDebug();
   await clickWorld(188, 69);
   await clickWorld(309, 358);
   const lockedLaneDebug = await readDebug();
   await clickWorld(309, 490);
   const firstDeployDebug = await readDebug();
-  await waitForTick(490, 10000);
+  await waitForTick(382, 10000);
   await saveShot('03-live-combat-early.png');
 
   // Test blur auto-pause and no auto-resume on focus
@@ -304,11 +320,11 @@ async function runVisualVerification(
     `document.getElementById('btn-banner-resume').click()`
   );
 
-  await waitForTick(1190, 25000);
+  await waitForTick(980, 25000);
   await clickWorld(188, 69);
   await clickWorld(427, 490);
   const secondDeployDebug = await readDebug();
-  await waitForTick(1250, 8000);
+  await waitForTick(1060, 8000);
   await saveShot('05-live-combat-mid.png');
   const pickupsOk = pickedUpDebug.includes('资源: 100') &&
     lockedLaneDebug.includes('守方: 0') && lockedLaneDebug.includes('选中: oc_161:base') &&
@@ -581,6 +597,10 @@ async function runVisualVerification(
     menuPauseOk,
     defeatCleanOk,
     defeatDebug,
+    goldLabel,
+    defeatHint,
+    openingOk,
+    firstCoinDebug,
     filesAfterDefeat,
     filesAfterRestart,
     verificationSaveDir,
@@ -621,6 +641,7 @@ async function runVisualVerification(
 
   return (
     menuPauseOk &&
+    openingOk &&
     portraitOk &&
     pickupsOk &&
     defeatCleanOk &&

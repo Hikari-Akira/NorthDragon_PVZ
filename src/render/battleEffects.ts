@@ -13,7 +13,7 @@ export interface FloatingTextEffect {
   scale: number;
 }
 
-export interface FlyingOrbEffect {
+export interface FlyingCoinEffect {
   startX: number;
   startY: number;
   targetX: number;
@@ -42,7 +42,7 @@ export interface BurstPuffEffect {
   color: string;
   life: number;
   maxLife: number;
-  kind: 'spawn' | 'deploy' | 'death' | 'armor';
+  kind: 'spawn' | 'deploy' | 'death' | 'armor' | 'shards';
 }
 
 export interface MuzzleFlashEffect {
@@ -62,8 +62,8 @@ export interface SweeperDashEffect {
 }
 
 
-const SUN_COUNTER_CENTER_X = 86;
-const SUN_COUNTER_CENTER_Y = 54;
+const GP_COUNTER_CENTER_X = 86;
+const GP_COUNTER_CENTER_Y = 54;
 
 function rowFootY(row: number): number {
   return (
@@ -83,7 +83,7 @@ export class BattleEffects {
   readonly recoilPulses = new Map<number, number>();
   readonly projectileColors = new Map<number, string>();
   readonly floatingTexts: FloatingTextEffect[] = [];
-  readonly flyingOrbs: FlyingOrbEffect[] = [];
+  readonly flyingCoins: FlyingCoinEffect[] = [];
   readonly brokenHelms: BrokenHelmEffect[] = [];
   readonly burstPuffs: BurstPuffEffect[] = [];
   readonly muzzleFlashes: MuzzleFlashEffect[] = [];
@@ -95,7 +95,7 @@ export class BattleEffects {
     this.recoilPulses.clear();
     this.projectileColors.clear();
     this.floatingTexts.length = 0;
-    this.flyingOrbs.length = 0;
+    this.flyingCoins.length = 0;
     this.brokenHelms.length = 0;
     this.burstPuffs.length = 0;
     this.muzzleFlashes.length = 0;
@@ -141,7 +141,7 @@ export class BattleEffects {
               x: event.x,
               y: footY - 68,
               vy: -56,
-              text: `+${event.refund}`,
+              text: `+${event.refund} GP`,
               color: '#fde047',
               life: 0.9,
               maxLife: 0.9,
@@ -178,9 +178,15 @@ export class BattleEffects {
         case 'hit': {
           const isDefender = event.side === 'defender';
           this.hitFlashes.set(event.id, 0.14);
+          if (!isDefender) {
+            this.burstPuffs.push({
+              x: event.x - 13, y: rowFootY(event.row) - 45, radius: 40,
+              color: '#93e4ff', life: 0.26, maxLife: 0.26, kind: 'shards'
+            });
+          }
           this.floatingTexts.push({
             x: event.x + (isDefender ? -10 : 8),
-            y: rowFootY(event.row) - 74,
+            y: rowFootY(event.row) - 103,
             vy: -44,
             text: `-${event.damage}`,
             color: isDefender ? '#fca5a5' : event.armorAbsorbed > 0 ? '#bde9ff' : '#fef9c3',
@@ -253,20 +259,20 @@ export class BattleEffects {
           break;
         }
         case 'collect': {
-          this.flyingOrbs.push({
+          this.flyingCoins.push({
             startX: event.x,
             startY: event.y,
-            targetX: SUN_COUNTER_CENTER_X,
-            targetY: SUN_COUNTER_CENTER_Y,
+            targetX: GP_COUNTER_CENTER_X,
+            targetY: GP_COUNTER_CENTER_Y,
             life: 0.46,
             maxLife: 0.46,
             amount: event.amount
           });
           this.floatingTexts.push({
             x: event.x,
-            y: event.y - 26,
+            y: Math.max(event.y - 26, 182),
             vy: -52,
-            text: `+${event.amount}`,
+            text: `+${event.amount} GP`,
             color: '#fef08a',
             life: 0.85,
             maxLife: 0.85,
@@ -332,10 +338,10 @@ export class BattleEffects {
       if (item.life <= 0) this.floatingTexts.splice(i, 1);
     }
 
-    for (let i = this.flyingOrbs.length - 1; i >= 0; i--) {
-      const item = this.flyingOrbs[i]!;
+    for (let i = this.flyingCoins.length - 1; i >= 0; i--) {
+      const item = this.flyingCoins[i]!;
       item.life -= dt;
-      if (item.life <= 0) this.flyingOrbs.splice(i, 1);
+      if (item.life <= 0) this.flyingCoins.splice(i, 1);
     }
 
     for (let i = this.brokenHelms.length - 1; i >= 0; i--) {

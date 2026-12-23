@@ -2,7 +2,7 @@
   "id": "amber_sprout",
   "name": "琥珀小龙",
   "author": "群友示例",
-  "description": "怀抱晴光晶芽的温暖小龙，负责在防线后方源源不断地凝聚北地日光能量。",
+  "description": "怀抱晴光晶芽的温暖小龙，能在防线后方定期产出金币。",
   "artwork": "./assets/ocs/amber_producer.png",
   "themeColor": "#f59e0b",
   "defenderForms": [

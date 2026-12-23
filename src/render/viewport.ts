@@ -20,7 +20,7 @@ export interface Rect {
 
 export const HUD_LAYOUT = {
   seedBank: { x: 24, y: 12, w: 856, h: 114 } satisfies Rect,
-  sunCounter: { x: 34, y: 20, w: 104, h: 98 } satisfies Rect,
+  gpCounter: { x: 34, y: 20, w: 104, h: 98 } satisfies Rect,
   cardSlotCount: 8,
   cardStartX: 148,
   cardY: 20,

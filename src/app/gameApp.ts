@@ -3,6 +3,7 @@ import {
   DEFAULT_BATTLE_SEED
 } from '@/app/battleSession';
 import { loadBundledContent, type ContentBundle } from '@/content/registry';
+import { BattleSound } from '@/render/battleSound';
 import { FIXED_TICK_RATE } from '@/core/constants';
 import {
   PvzRenderer,
@@ -50,7 +51,7 @@ function buildAlmanacCardsHtml(content: ContentBundle): string {
 
       const defenderStatsHtml = firstForm
         ? `<span class="pvz-stat-pill">守方 · ${archetypeLabel}</span>
-           <span class="pvz-stat-pill">费用 ${firstForm.cost}</span>
+           <span class="pvz-stat-pill">费用 ${firstForm.cost} GP</span>
            <span class="pvz-stat-pill">生命 ${firstForm.maxHp}</span>`
         : '';
 
@@ -205,7 +206,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
               <span class="pvz-result-stat-val" id="result-spawns">0/0</span>
             </div>
             <div class="pvz-result-stat parchment-surface">
-              <span class="pvz-result-stat-label">剩余日光</span>
+              <span class="pvz-result-stat-label">剩余金币</span>
               <span class="pvz-result-stat-val" id="result-resource">0</span>
             </div>
             <div class="pvz-result-stat parchment-surface">
@@ -316,6 +317,12 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   let showDebugGrid = false;
   let reopenPauseAfterSubModal = false;
 
+  const sound = new BattleSound();
+  const enableSound = () => {
+    if (!currentSave.settings.muted) sound.enable();
+  };
+  root.addEventListener('pointerdown', enableSound);
+  root.addEventListener('keydown', enableSound);
   const session = new BattleSession(content, defaultLevelId);
   if (startInShowcase) {
     session.enterPreviewShowcase();
@@ -468,10 +475,15 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     resultTitle.textContent = outcome === 'won' ? '防线大捷' : '防线失守';
     resultTime.textContent = `${(snap.tick / FIXED_TICK_RATE).toFixed(1)} 秒`;
     resultSpawns.textContent = `${snap.spawned}/${snap.totalSpawns}`;
-    resultResource.textContent = String(snap.resource);
+    resultResource.textContent = `${snap.resource} GP`;
     const guardsLeft = snap.guardAvailable.filter(Boolean).length;
     resultGuards.textContent = `${guardsLeft}/${session.activeLanes?.length ?? snap.guardAvailable.length}`;
-    resultNote.classList.add('hidden');
+    resultNote.classList.toggle('hidden', outcome !== 'lost');
+    if (outcome === 'lost') {
+      resultNote.textContent = snap.defenders.length
+        ? '守卫只能出动一次。试试在同一行补一名射手，一起攻击。'
+        : '划过金币即可拾取。把射手放在草皮左端，能在敌人靠近前多打几次。';
+    }
     modalResult.classList.remove('hidden');
     syncPauseBanner();
     refreshDebugLine();
@@ -798,7 +810,8 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   refreshDebugLine();
 
   const frame = (now: number) => {
-    const { snapshot, justFinished } = session.advanceFrame(now);
+    const { snapshot, justFinished, events } = session.advanceFrame(now);
+    sound.play(events, currentSave.settings.muted);
     if (justFinished) {
       showResultModal(justFinished);
     }
@@ -882,7 +895,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         activeLanes: session.activeLanes,
         nextSpawn: snapshot.nextSpawn,
         showDebugGrid,
-        isPaused: snapshot.status === 'paused',
+        status: snapshot.status,
         cooldownTicks: snapshot.cooldownTicks,
         feedbackCardId: feedback.cardId,
         feedbackKind: feedback.kind,

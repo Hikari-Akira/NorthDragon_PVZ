@@ -70,7 +70,7 @@ describe('commands, cooldowns and income', () => {
     expect(battle.drainEvents().some(e => e.type === 'collect')).toBe(false);
   });
 
-  it('collects a nearby orb only once and ignores movement over a neighboring tile', () => {
+  it('collects a nearby coin only once and ignores movement over a neighboring tile', () => {
     const battle = setup();
     deploy(battle, 'oc:produce');
     run(battle, 149);

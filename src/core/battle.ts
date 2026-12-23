@@ -196,15 +196,23 @@ export class Battle {
     if (elapsed < 0 || elapsed % ticks(sky.intervalSec) !== 0) return;
     const lanes = this.level.activeLanes;
     const row = lanes ? lanes[this.rng.nextInt(0, lanes.length)]! : this.rng.nextInt(0, this.level.rows);
-    const col = this.rng.nextInt(0, this.level.cols);
-    this.drop('sky', row, cellX(col), sky.amount);
+    // Use the unused strip above the lane so a pickup never masks a deployment target.
+    const landingY = lanes && row > 0 && !lanes.includes(row - 1)
+      ? cellY(row - 1) - 12 : cellY(row);
+    let col = this.rng.nextInt(0, this.level.cols);
+    for (let i = 1; i < this.level.cols; i++) {
+      if (!this.drops.some(d => d.landingY === landingY && Math.abs(d.x - cellX(col)) < grid.cellWidth / 2)) break;
+      col = (col + 1) % this.level.cols;
+    }
+    this.drop('sky', row, cellX(col), sky.amount, landingY);
   }
 
-  private drop(source: Drop['source'], row: number, x: number, amount: number): void {
+  private drop(
+    source: Drop['source'], row: number, x: number, amount: number, landingY = cellY(row) + 32
+  ): void {
     const sky = source === 'sky';
-    const startY = sky ? grid.originY - 4 : cellY(row) - 12;
-    const landingY = cellY(row) + (sky ? 0 : 32);
-    const landTick = this.tick + ticks(sky ? 2.5 : 0.55);
+    const startY = sky ? grid.originY + 14 : cellY(row) - 12;
+    const landTick = this.tick + ticks(sky ? 1.6 : 0.55);
     const item: Drop = {
       id: this.nextId++, source, amount, y: startY, startY, landingY,
       bornTick: this.tick, landTick, expiresTick: landTick + 9 * HZ,

@@ -7,6 +7,8 @@ import type { EquipmentConfig } from '@/content/schemas';
 import type { BattleSnapshot, Drop, Projectile } from '@/core/battleTypes';
 import { FIXED_TICK_RATE, LOGICAL_HEIGHT, LOGICAL_WIDTH, secondsToTicks } from '@/core/constants';
 import type { BattleEffects } from './battleEffects';
+import { drawGoldPiece } from './goldPiece';
+import { paintCourtyardSoil } from './courtyardSoil';
 import { AssetImageCache } from './imageCache';
 import {
   DEFAULT_GRID_LAYOUT,
@@ -60,7 +62,7 @@ export interface PvzRenderInput {
   showDebugGrid?: boolean;
   insufficientCardId?: string | null;
   insufficientPulse?: number;
-  isPaused?: boolean;
+  status?: BattleSnapshot['status'];
   cooldownTicks?: Record<string, number>;
   feedbackCardId?: string | null;
   feedbackKind?: 'none' | 'insufficient' | 'cooldown';
@@ -79,7 +81,6 @@ const ASSET_PATHS = {
   courtyardBg: './assets/backgrounds/courtyard-ground.png',
   woodTile: './assets/ui/wood_panel_tile.png',
   parchmentTile: './assets/ui/parchment_tile.png',
-  sunOrb: './assets/ui/sun_orb.png',
   shovel: './assets/ui/shovel.png',
   laneSweeper: './assets/ui/lane_sweeper.png',
   waveFlag: './assets/ui/wave_flag.png'
@@ -114,6 +115,7 @@ function strokeRoundedRect(
 }
 
 export class PvzRenderer {
+  private soil?: { key: string; layer: HTMLCanvasElement };
   private readonly imageCache = new AssetImageCache();
   private readonly patternCache = new Map<string, CanvasPattern | null>();
 
@@ -239,7 +241,7 @@ export class PvzRenderer {
     this.drawSeedBankHud(ctx, input);
     this.drawTopRightButtons(ctx, input);
     this.drawWaveProgressBar(ctx, input);
-    this.drawFlyingOrbs(ctx, input);
+    this.drawFlyingCoins(ctx, input);
     this.drawHeldCursorItem(ctx, input, previewMode);
 
     ctx.restore();
@@ -281,35 +283,9 @@ export class PvzRenderer {
   }
 
   private drawActiveLanes(ctx: CanvasRenderingContext2D, lanes: readonly number[]): void {
-    const { originX, originY, cellWidth, cellHeight, cols, rows } = DEFAULT_GRID_LAYOUT;
-    ctx.save();
-    for (let row = 0; row < rows; row++) {
-      const y = originY + row * cellHeight;
-      if (lanes.includes(row)) {
-        ctx.fillStyle = 'rgba(255, 251, 157, .08)';
-        fillRoundedRect(ctx, originX, y, cellWidth * cols, cellHeight, 14);
-        ctx.strokeStyle = 'rgba(255, 245, 174, .90)';
-        ctx.lineWidth = 3;
-        strokeRoundedRect(ctx, originX, y + 1, cellWidth * cols, cellHeight - 2, 14);
-        ctx.strokeStyle = 'rgba(255, 253, 214, .42)';
-        ctx.lineWidth = 2;
-        for (let col = 1; col < cols; col++) {
-          const x = originX + col * cellWidth;
-          ctx.beginPath();
-          ctx.moveTo(x, y + 6);
-          ctx.lineTo(x, y + cellHeight - 6);
-          ctx.stroke();
-        }
-      } else {
-        const shade = ctx.createLinearGradient(0, y, 0, y + cellHeight);
-        shade.addColorStop(0, lanes.includes(row - 1) ? 'rgba(16,40,32,.45)' : 'rgba(16,40,32,.23)');
-        shade.addColorStop(1, lanes.includes(row + 1) ? 'rgba(16,40,32,.45)' : 'rgba(16,40,32,.23)');
-        ctx.fillStyle = shade;
-        ctx.fillRect(0, row === 0 ? 0 : y, LOGICAL_WIDTH, cellHeight +
-          (row === 0 ? originY : 0) + (row === rows - 1 ? LOGICAL_HEIGHT - y - cellHeight : 0));
-      }
-    }
-    ctx.restore();
+    const key = lanes.join(',');
+    if (this.soil?.key !== key) this.soil = { key, layer: paintCourtyardSoil(lanes) };
+    ctx.drawImage(this.soil.layer, 0, 0);
   }
 
   private drawIncoming(ctx: CanvasRenderingContext2D, input: PvzRenderInput): void {
@@ -563,7 +539,7 @@ export class PvzRenderer {
         ctx.restore();
       }
       if (alpha >= 0.9 && clampedHp < 0.999) {
-        const color = clampedHp > 0.5 ? '#4ade80' : clampedHp > 0.25 ? '#facc15' : '#ef4444';
+        const color = options.echo ? '#ed7891' : clampedHp > 0.5 ? '#4ade80' : clampedHp > 0.25 ? '#facc15' : '#ef4444';
         this.drawCompactBar(ctx, cx, footY - size * 0.98, 72, 7, clampedHp, color);
       }
       return;
@@ -677,7 +653,7 @@ export class PvzRenderer {
       const flipHorizontal = !prototype.artwork && !oc.facesLeft;
       const footY = originY + clone.row * cellHeight + cellHeight * 0.86;
       const size = 110;
-      const bob = Math.abs(Math.sin(input.timeSec * 3.1 + clone.row)) * 3;
+      const bob = Math.abs(Math.sin(input.timeSec * 4 + clone.row)) * 5;
       const hitFlash =
         clone.unitId !== undefined
           ? (input.effects?.hitFlashes.get(clone.unitId) ?? 0)
@@ -691,7 +667,7 @@ export class PvzRenderer {
         artworkPath,
         displayName: prototype.displayName,
         themeColor: oc.themeColor,
-        cx: clone.worldX,
+        cx: clone.worldX + hitFlash * 38,
         footY: footY - bob,
         size,
         timeSec: input.timeSec,
@@ -769,14 +745,18 @@ export class PvzRenderer {
       const color = input.effects?.projectileColors.get(shot.id) ?? '#38bdf8';
 
       ctx.save();
-      // Subtle frost/star tail
-      ctx.fillStyle = `${color}44`;
+      const trail = ctx.createLinearGradient(shot.x - 54, y, shot.x, y);
+      trail.addColorStop(0, `${color}00`);
+      trail.addColorStop(0.8, `${color}ae`);
+      trail.addColorStop(1, '#ecfeff');
+      ctx.fillStyle = trail;
       ctx.beginPath();
-      ctx.ellipse(shot.x - 14, y, 22, 8, 0, 0, Math.PI * 2);
+      ctx.moveTo(shot.x - 56, y);
+      ctx.lineTo(shot.x, y - 8);
+      ctx.lineTo(shot.x, y + 8);
       ctx.fill();
-
       ctx.fillStyle = color;
-      ctx.strokeStyle = INK_BROWN;
+      ctx.strokeStyle = '#15405e';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(shot.x + 15, y);
@@ -787,10 +767,17 @@ export class PvzRenderer {
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#f0f9ff';
+      ctx.fillStyle = '#e3fbff';
       ctx.beginPath();
-      ctx.arc(shot.x - 3, y - 3, 4.2, 0, Math.PI * 2);
+      ctx.moveTo(shot.x - 9, y);
+      ctx.lineTo(shot.x - 1, y - 8);
+      ctx.lineTo(shot.x + 10, y);
+      ctx.lineTo(shot.x - 2, y - 2);
       ctx.fill();
+      for (let i = 0; i < 3; i++) {
+        const offset = Math.sin(input.timeSec * 11 + shot.id + i * 2) * 6;
+        ctx.fillRect(shot.x - 18 - i * 12, y + offset, 3, 3);
+      }
       ctx.restore();
     }
   }
@@ -799,55 +786,33 @@ export class PvzRenderer {
     ctx: CanvasRenderingContext2D,
     input: PvzRenderInput
   ): void {
-    const drops = input.drops;
-    if (!drops || drops.length === 0) return;
-    const sunState = this.imageCache.get(ASSET_PATHS.sunOrb);
     const tick = input.battleTick ?? 0;
-
-    for (const drop of drops) {
-      const bob = Math.sin(input.timeSec * 4 + drop.id) * 4;
-      const nearExpiry = drop.expiresTick - tick <= 2 * FIXED_TICK_RATE;
-      const pulse = nearExpiry ? 1 + Math.sin(input.timeSec * 18) * 0.12 : 1;
-      const y = drop.y + bob;
-
+    for (const drop of input.drops ?? []) {
+      const phase = input.timeSec * 4 + drop.id;
+      const falling = tick < drop.landTick;
+      const remaining = drop.expiresTick - tick;
+      const bounce = Math.max(0, 1 - (tick - drop.landTick) / 12);
+      const y = falling ? drop.y : drop.y - Math.abs(Math.sin(bounce * Math.PI)) * 9 + Math.sin(phase) * 2;
       ctx.save();
-      if (tick < drop.landTick && drop.source === 'sky') {
-        ctx.fillStyle = 'rgba(69, 46, 8, .24)';
-        ctx.beginPath();
-        ctx.ellipse(drop.x, drop.landingY + 22, 20, 6, 0, 0, Math.PI * 2);
-        ctx.fill();
+      if (remaining <= 2 * FIXED_TICK_RATE) {
+        ctx.globalAlpha = (0.76 + 0.24 * Math.sin(phase * 3)) * Math.min(1, remaining / 10);
       }
-      if (nearExpiry) ctx.globalAlpha = .74 + .26 * Math.sin(input.timeSec * 12);
-      ctx.translate(drop.x, y);
-      ctx.scale(pulse, pulse);
-
-      ctx.fillStyle = nearExpiry
-        ? 'rgba(254, 240, 138, 0.56)'
-        : 'rgba(253, 224, 71, 0.34)';
+      ctx.fillStyle = 'rgba(76, 37, 13, .24)';
       ctx.beginPath();
-      ctx.arc(0, 0, 34, 0, Math.PI * 2);
+      ctx.ellipse(drop.x, drop.landingY + 30, 24, 6, 0, 0, Math.PI * 2);
       ctx.fill();
-
-      if (sunState.status === 'loaded') {
-        const s = 54;
-        ctx.drawImage(sunState.image, -s / 2, -s / 2, s, s);
-      } else {
-        ctx.fillStyle = '#facc15';
-        ctx.strokeStyle = INK_BROWN;
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, 22, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = 'rgba(41, 23, 7, 0.85)';
-      fillRoundedRect(ctx, -22, 18, 44, 17, 6);
-      ctx.fillStyle = '#fef08a';
-      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+      ctx.translate(drop.x, y);
+      ctx.save();
+      if (falling) ctx.scale(0.65 + 0.35 * Math.cos((drop.landTick - tick) * 0.19), 1);
+      drawGoldPiece(ctx, 0, 0, 32, phase);
+      ctx.restore();
+      ctx.fillStyle = '#502b15';
+      fillRoundedRect(ctx, -32, 26, 64, 22, 8);
+      ctx.fillStyle = '#fff4bd';
+      ctx.font = 'bold 15px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(String(drop.amount), 0, 27);
+      ctx.fillText(`${drop.amount} GP`, 0, 37, 58);
       ctx.restore();
     }
   }
@@ -876,6 +841,26 @@ export class PvzRenderer {
       const t = puff.life / puff.maxLife;
       const progress = 1 - t;
       ctx.save();
+      if (puff.kind === 'shards') {
+        ctx.globalAlpha = Math.min(1, t * 2);
+        ctx.translate(puff.x, puff.y + 16 * progress * progress);
+        ctx.fillStyle = '#eefeff';
+        ctx.strokeStyle = '#2798c4';
+        ctx.lineWidth = 1.2;
+        for (let i = 0; i < 7; i++) {
+          ctx.rotate(Math.PI * 2 / 7);
+          const r = (puff.radius - (i % 3) * 7) * (1 - t * t);
+          ctx.beginPath();
+          ctx.moveTo(r, -3 * t);
+          ctx.lineTo(r + 15 * t, 0);
+          ctx.lineTo(r, 3 * t);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+        continue;
+      }
       ctx.globalAlpha = t * 0.78;
       ctx.strokeStyle = puff.color;
       ctx.lineWidth = puff.kind === 'armor' ? 4 : 3;
@@ -924,34 +909,18 @@ export class PvzRenderer {
     }
   }
 
-  private drawFlyingOrbs(
+  private drawFlyingCoins(
     ctx: CanvasRenderingContext2D,
     input: PvzRenderInput
   ): void {
-    const orbs = input.effects?.flyingOrbs;
-    if (!orbs || orbs.length === 0) return;
-    const sunState = this.imageCache.get(ASSET_PATHS.sunOrb);
-
-    for (const orb of orbs) {
-      const progress = 1 - orb.life / orb.maxLife;
-      const ease = 1 - (1 - progress) * (1 - progress);
-      const x = orb.startX + (orb.targetX - orb.startX) * ease;
-      const y =
-        orb.startY +
-        (orb.targetY - orb.startY) * ease -
-        Math.sin(progress * Math.PI) * 54;
-      const size = 46 * (1 - progress * 0.35);
-
+    for (const coin of input.effects?.flyingCoins ?? []) {
+      const t = 1 - coin.life / coin.maxLife;
+      const ease = 1 - (1 - t) ** 2;
+      const x = coin.startX + (coin.targetX - coin.startX) * ease;
+      const y = coin.startY + (coin.targetY - coin.startY) * ease - Math.sin(t * Math.PI) * 45;
       ctx.save();
-      ctx.globalAlpha = Math.min(1, (1 - progress) * 2.2);
-      if (sunState.status === 'loaded') {
-        ctx.drawImage(sunState.image, x - size / 2, y - size / 2, size, size);
-      } else {
-        ctx.fillStyle = '#facc15';
-        ctx.beginPath();
-        ctx.arc(x, y, size * 0.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.globalAlpha = Math.min(1, (1 - t) * 3);
+      drawGoldPiece(ctx, x, y, 25 - t * 10, t * Math.PI);
       ctx.restore();
     }
   }
@@ -973,30 +942,48 @@ export class PvzRenderer {
     const role = form.archetype === 'shooter' ? '射手' : form.archetype === 'producer' ? '产费' : '阻挡';
     let title = `${card.oc.name}  ·  ${role}`;
     let line: string;
-    if (input.shovelActive) {
+    if (input.status === 'won' || input.status === 'lost') {
+      title = input.levelName;
+      line = input.status === 'won' ? '所有复制体已清除，庭院安全了。' : '复制体突破了防线。';
+    } else if (input.shovelActive) {
       title = '撤回';
-      line = '点选己方角色，返还一半日光。右键取消。';
+      line = '点选己方角色，返还一半 GP。右键取消。';
     } else if (input.selectedCardId) {
       title += '  ·  选择位置';
       line = occupied ? '这里已经有人了，换个空格吧。'
-        : '点击亮起的草地部署，右键取消。';
+        : '点草皮上的空格部署，右键取消。';
+    } else if (input.placedUnits.length && cards.length === 1 &&
+        !input.feedbackCardId && !(input.hoverWorld && pointInRect(input.hoverWorld, getCardSlotRect(0)))) {
+      const remaining = (input.totalSpawns ?? 0) - (input.spawnedCount ?? 0) + input.previewClones.length;
+      title = `${card.oc.name}  ·  还剩 ${remaining} 名敌人`;
+      if (input.guardAvailable && !input.guardAvailable.some(Boolean)) {
+        line = '守卫已出动，别让复制体再靠近庭院。';
+      } else if (!input.nextSpawn) {
+        line = '最后一战！拦住紫色复制体，守住左侧的庭院。';
+      } else if (!input.previewClones.length) {
+        line = `下一名敌人将在 ${Math.ceil(input.nextSpawn.ticksLeft / FIXED_TICK_RATE)} 秒后从右侧出现。`;
+      } else if (input.placedUnits.length === 1) {
+        line = missing > 0 ? `再收集 ${missing} GP，就能部署第二名射手。` : '再部署一名射手，就能一起攻击。';
+      } else {
+        line = '守卫可以清空这条路上的敌人，但只能出动一次。';
+      }
     } else if (cooldown) {
       title += '  ·  冷却中';
       line = form.archetype === 'shooter'
         ? '同一行可以放多名射手，一起拦住复制体。'
         : '卡片冷却结束后，可以再次部署。';
     } else if (missing > 0) {
-      title += `  ·  还差 ${missing} 日光`;
-      line = input.isPaused ? '继续战斗后，划过或点击日光即可收集。'
-        : '鼠标划过或点击金色日光即可收集，别让它消失。';
+      title += `  ·  还差 ${missing} GP`;
+      line = input.status === 'paused' ? '继续战斗后，划过或点击金币即可拾取。'
+        : `划过或点击金币，攒够 ${form.cost} GP 就能部署${card.oc.name}。`;
     } else if (form.archetype === 'shooter') {
       title += '  ·  可部署';
       line = input.placedUnits.length
         ? '点击左侧卡片，再选一个空格补充火力。'
-        : '点击左侧卡片，再点亮起的一行。靠左放，能多打几次。';
+        : '点击左侧卡片，再点草皮。靠左放，能多打几次。';
     } else {
       line = form.archetype === 'producer'
-        ? `每 ${form.params.produceIntervalSec} 秒产出 ${form.params.produceAmount} 日光，划过收集。`
+        ? `每 ${form.params.produceIntervalSec} 秒产出 ${form.params.produceAmount} GP，划过收集。`
         : '放在射手前方，拦住同一行的来敌。';
     }
     ctx.save();
@@ -1019,34 +1006,24 @@ export class PvzRenderer {
   ): void {
     this.drawWoodPlaque(ctx, HUD_LAYOUT.seedBank, 12);
 
-    // Sun / Energy counter well
-    const sunRect = HUD_LAYOUT.sunCounter;
+    // Balance and pickup destination.
+    const gpRect = HUD_LAYOUT.gpCounter;
     ctx.fillStyle = 'rgba(44, 24, 9, 0.62)';
-    fillRoundedRect(ctx, sunRect.x, sunRect.y, sunRect.w, sunRect.h, 8);
+    fillRoundedRect(ctx, gpRect.x, gpRect.y, gpRect.w, gpRect.h, 8);
     ctx.lineWidth = 2;
     ctx.strokeStyle = 'rgba(30, 15, 4, 0.75)';
-    strokeRoundedRect(ctx, sunRect.x, sunRect.y, sunRect.w, sunRect.h, 8);
+    strokeRoundedRect(ctx, gpRect.x, gpRect.y, gpRect.w, gpRect.h, 8);
 
-    const orbCenterX = sunRect.x + sunRect.w / 2;
-    const orbCenterY = sunRect.y + 34;
-    const sunState = this.imageCache.get(ASSET_PATHS.sunOrb);
-    if (sunState.status === 'loaded') {
-      const s = 60;
-      ctx.drawImage(sunState.image, orbCenterX - s / 2, orbCenterY - s / 2, s, s);
-    } else {
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.arc(orbCenterX, orbCenterY, 22, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    const centerX = gpRect.x + gpRect.w / 2;
+    drawGoldPiece(ctx, centerX, gpRect.y + 34, 29, input.timeSec * 2.5);
 
     // Parchment numeric counter box
     this.drawParchmentRect(
       ctx,
       {
-        x: sunRect.x + 8,
-        y: sunRect.y + 64,
-        w: sunRect.w - 16,
+        x: gpRect.x + 8,
+        y: gpRect.y + 64,
+        w: gpRect.w - 16,
         h: 26
       },
       5
@@ -1055,9 +1032,9 @@ export class PvzRenderer {
     ctx.strokeStyle = INK_BROWN;
     strokeRoundedRect(
       ctx,
-      sunRect.x + 8,
-      sunRect.y + 64,
-      sunRect.w - 16,
+      gpRect.x + 8,
+      gpRect.y + 64,
+      gpRect.w - 16,
       26,
       5
     );
@@ -1065,7 +1042,7 @@ export class PvzRenderer {
     ctx.font = '900 20px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(input.resource), orbCenterX, sunRect.y + 78);
+    ctx.fillText(`${input.resource} GP`, centerX, gpRect.y + 78, gpRect.w - 22);
 
     const cards = input.cards ?? input.content.defenderCards;
     if (cards.length <= 3 && input.cards) this.drawTactics(ctx, input, cards);
@@ -1210,9 +1187,10 @@ export class PvzRenderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
-        String(card.form.cost),
+        `${card.form.cost} GP`,
         cardRect.x + cardRect.w / 2,
-        cardRect.y + cardRect.h - 14
+        cardRect.y + cardRect.h - 14,
+        cardRect.w - 16
       );
 
       ctx.lineWidth = isFlashing
@@ -1279,14 +1257,14 @@ export class PvzRenderer {
       pointInRect(input.hoverWorld, HUD_LAYOUT.pauseButton);
     this.drawWoodPlaque(ctx, HUD_LAYOUT.pauseButton, 10, {
       hovered: pauseHovered,
-      active: Boolean(input.isPaused)
+      active: input.status === 'paused'
     });
     ctx.fillStyle = '#fef3c7';
     ctx.font = 'bold 18px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
-      input.isPaused ? '继续' : '暂停',
+      input.status === 'paused' ? '继续' : '暂停',
       HUD_LAYOUT.pauseButton.x + HUD_LAYOUT.pauseButton.w / 2,
       HUD_LAYOUT.pauseButton.y + HUD_LAYOUT.pauseButton.h / 2
     );

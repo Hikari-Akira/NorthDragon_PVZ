@@ -6,10 +6,10 @@
   "activeLanes": [2],
   "cards": ["oc_161:base"],
   "startingResource": 50,
-  "skyDrop": { "firstSec": 3, "intervalSec": 7, "amount": 25 },
+  "skyDrop": { "firstSec": 1, "intervalSec": 6, "amount": 25 },
   "waves": [
-    { "timeSec": 14, "lane": 2, "prototypeId": "clone_161" },
-    { "timeSec": 36, "lane": 2, "prototypeId": "clone_161" },
-    { "timeSec": 51, "lane": 2, "prototypeId": "clone_161" }
+    { "timeSec": 11, "lane": 2, "prototypeId": "clone_161" },
+    { "timeSec": 32, "lane": 2, "prototypeId": "clone_161" },
+    { "timeSec": 46, "lane": 2, "prototypeId": "clone_161" }
   ]
 }
