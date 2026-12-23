@@ -5,11 +5,11 @@
   "cols": 9,
   "activeLanes": [2],
   "cards": ["oc_161:base"],
-  "startingResource": 50,
-  "skyDrop": { "firstSec": 1, "intervalSec": 6, "amount": 25 },
+  "startingResource": 100,
+  "skyDrop": { "firstSec": 4, "intervalSec": 5.5, "amount": 25 },
   "waves": [
-    { "timeSec": 11, "lane": 2, "prototypeId": "clone_161" },
-    { "timeSec": 32, "lane": 2, "prototypeId": "clone_161" },
-    { "timeSec": 46, "lane": 2, "prototypeId": "clone_161" }
+    { "timeSec": 7, "lane": 2, "prototypeId": "clone_161" },
+    { "timeSec": 29, "lane": 2, "prototypeId": "clone_161" },
+    { "timeSec": 33, "lane": 2, "prototypeId": "clone_161" }
   ]
 }

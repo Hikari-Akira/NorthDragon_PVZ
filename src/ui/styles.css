@@ -429,6 +429,65 @@ body {
   filter: brightness(1.06);
 }
 
+/* Let the last hit or the sweeping guard finish before covering the board. */
+@keyframes show-outcome {
+  from { opacity: 0; visibility: hidden; }
+  to { opacity: 1; visibility: visible; }
+}
+
+@keyframes settle-outcome {
+  from { transform: translateY(24px) scale(.93); }
+  to { transform: translateY(0) scale(1); }
+}
+
+#modal-result:not(.hidden) {
+  animation: show-outcome .2s .85s backwards;
+}
+
+#modal-result:not(.hidden) .pvz-wood-modal {
+  animation: settle-outcome .34s .85s cubic-bezier(.17,.85,.28,1.2) backwards;
+  overflow-y: auto;
+  max-height: 94vh;
+}
+
+.result-crest {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(115deg, #397498, #1a3455 65%);
+  border: 2px solid #372316;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 2px #f8d299;
+  padding: 7px 16px;
+  margin-bottom: 14px;
+  color: #fff6d6;
+  font-weight: bold;
+}
+
+.lost .result-crest {
+  background: linear-gradient(115deg, #945248, #4e2836);
+}
+
+.result-crest img {
+  width: clamp(72px, 15vh, 112px);
+  transform: scaleX(-1);
+  filter: drop-shadow(0 4px 4px #12233680);
+}
+
+.result-crest h2 {
+  margin: 0 0 5px;
+  color: #ffe7a2;
+  font-size: clamp(23px, 5vh, 32px);
+  letter-spacing: .09em;
+  text-shadow: 0 3px 0 #281b17;
+}
+
+#result-verdict { font-size: 14px; }
+
+@media (prefers-reduced-motion: reduce) {
+  #modal-result:not(.hidden), #modal-result:not(.hidden) .pvz-wood-modal { animation: none; }
+}
+
 .pvz-result-summary {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

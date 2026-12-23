@@ -7,6 +7,7 @@ import type { EquipmentConfig } from '@/content/schemas';
 import type { BattleSnapshot, Drop, Projectile } from '@/core/battleTypes';
 import { FIXED_TICK_RATE, LOGICAL_HEIGHT, LOGICAL_WIDTH, secondsToTicks } from '@/core/constants';
 import type { BattleEffects } from './battleEffects';
+import { castPose, drawFirstGuide, drawOpeningLawn, type CastPose } from './firstCourtyard';
 import { drawGoldPiece } from './goldPiece';
 import { paintCourtyardSoil } from './courtyardSoil';
 import { AssetImageCache } from './imageCache';
@@ -14,6 +15,7 @@ import {
   DEFAULT_GRID_LAYOUT,
   HUD_LAYOUT,
   getCardSlotRect,
+  getShovelSlot,
   pointInRect,
   resolveCardPreviewMode,
   type CardHoverPreviewMode,
@@ -23,6 +25,7 @@ import {
 } from './viewport';
 
 export interface PlacedPreviewUnit {
+  nextActionTick?: number;
   unitId?: number;
   row: number;
   col: number;
@@ -44,6 +47,8 @@ export interface ClonePreviewUnit {
 }
 
 export interface PvzRenderInput {
+  firstCourtyard?: boolean;
+  cleared?: boolean;
   cards?: readonly DefenderCardEntry[];
   activeLanes?: readonly number[] | undefined;
   nextSpawn?: BattleSnapshot['nextSpawn'];
@@ -78,6 +83,7 @@ export interface PvzRenderInput {
 }
 
 const ASSET_PATHS = {
+  earth: './assets/backgrounds/courtyard-earth.png',
   courtyardBg: './assets/backgrounds/courtyard-ground.png',
   woodTile: './assets/ui/wood_panel_tile.png',
   parchmentTile: './assets/ui/parchment_tile.png',
@@ -224,23 +230,32 @@ export class PvzRenderer {
 
     const previewMode = this.getCardPreviewMode(input);
 
-    this.drawCourtyardBackground(ctx);
-    if (input.activeLanes) this.drawActiveLanes(ctx, input.activeLanes);
+    const earth = this.imageCache.get(ASSET_PATHS.earth);
+    const lawn = this.imageCache.get(ASSET_PATHS.courtyardBg);
+    if (input.firstCourtyard && earth.status === 'loaded' && lawn.status === 'loaded') {
+      ctx.drawImage(earth.image, 0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      drawOpeningLawn(ctx, lawn.image, input);
+    } else {
+      this.drawCourtyardBackground(ctx);
+      if (input.activeLanes) this.drawActiveLanes(ctx, input.activeLanes);
+    }
     if (input.showDebugGrid) {
       this.drawDebugGridOverlay(ctx);
     }
     this.drawTileHighlights(ctx, input, previewMode);
     this.drawLaneSweepers(ctx, input);
-    this.drawDefendersAndGhost(ctx, input, previewMode);
-    this.drawIncoming(ctx, input);
-    this.drawClones(ctx, input);
+    // Shots pass behind the front line, never across the defenders' faces.
     this.drawProjectiles(ctx, input);
+    this.drawDefendersAndGhost(ctx, input, previewMode);
+    if (!input.firstCourtyard) this.drawIncoming(ctx, input);
+    this.drawClones(ctx, input);
     this.drawSweeperDashes(ctx, input);
     this.drawDrops(ctx, input);
     this.drawBattleEffects(ctx, input);
     this.drawSeedBankHud(ctx, input);
     this.drawTopRightButtons(ctx, input);
     this.drawWaveProgressBar(ctx, input);
+    if (input.firstCourtyard) drawFirstGuide(ctx, input);
     this.drawFlyingCoins(ctx, input);
     this.drawHeldCursorItem(ctx, input, previewMode);
 
@@ -487,6 +502,7 @@ export class PvzRenderer {
       alpha?: number;
       hpRatio?: number;
       hitFlash?: number;
+      casting?: { path: string; pose: CastPose };
     }
   ): void {
     const {
@@ -505,7 +521,8 @@ export class PvzRenderer {
     } = options;
 
     const assetState = this.imageCache.get(artworkPath);
-    const breath = Math.sin(timeSec * 3.2 + phaseOffset) * 0.035;
+    const sheet = options.casting && this.imageCache.get(options.casting.path);
+    const breath = Math.sin(timeSec * 3.2 + phaseOffset) * 0.024;
     const clampedHp = Math.max(0, Math.min(1, hpRatio));
 
     // Ground contact shadow anchored under feet
@@ -517,7 +534,7 @@ export class PvzRenderer {
     ctx.fill();
 
     ctx.translate(cx, footY);
-    ctx.scale((flipHorizontal ? -1 : 1) * (1 - breath * 0.5), 1 + breath);
+    ctx.scale((flipHorizontal && sheet?.status !== 'loaded' ? -1 : 1) * (1 - breath * 0.5), 1 + breath);
 
     if (assetState.status === 'loaded') {
       // Loaded artwork: feet sit on (0, 0); permanent name badge stays hidden
@@ -526,7 +543,16 @@ export class PvzRenderer {
         ctx.shadowColor = '#512775';
         ctx.shadowBlur = 7;
       }
-      ctx.drawImage(assetState.image, -size / 2, -size + 6, size, size);
+      if (sheet?.status === 'loaded' && options.casting) {
+        // Only the top row is a defender animation. Anchor each pose by its planted foot.
+        const pose = options.casting.pose;
+        const index = pose === 'prepare' ? 0 : pose === 'release' ? 1 : 2;
+        const side = sheet.image.naturalWidth / 3;
+        const offset = pose === 'release' ? 0.57 : 0.55;
+        ctx.drawImage(sheet.image, index * side, 0, side, side, -size * offset, -size * .94, size, size);
+      } else {
+        ctx.drawImage(assetState.image, -size / 2, -size + 6, size, size);
+      }
       ctx.restore();
 
       if (hitFlash > 0) {
@@ -601,14 +627,24 @@ export class PvzRenderer {
         unit.hp !== undefined && unit.maxHp !== undefined && unit.maxHp > 0
           ? unit.hp / unit.maxHp
           : 1;
+      const sheet = unit.card.oc.battleSheet;
+      const form = unit.card.form;
+      const casting = sheet && form.archetype === 'shooter' && unit.nextActionTick !== undefined
+        ? {
+            path: sheet,
+            pose: castPose(unit.nextActionTick - (input.battleTick ?? 0), form.params.attackIntervalSec,
+              input.previewClones.some(c => c.row === unit.row && c.worldX >= cx))
+          }
+        : null;
       this.drawOcSpriteOrFallback(ctx, {
+        ...(casting ? { casting } : {}),
         artworkPath: unit.card.oc.artwork,
         flipHorizontal: !!unit.card.oc.facesLeft,
         displayName: unit.card.oc.name,
         themeColor: unit.card.oc.themeColor,
         cx,
         footY,
-        size: 112,
+        size: input.firstCourtyard ? 136 : 112,
         timeSec: input.timeSec,
         phaseOffset: unit.row * 0.9 + unit.col * 0.5,
         hpRatio,
@@ -631,7 +667,7 @@ export class PvzRenderer {
           themeColor: selectedCard.oc.themeColor,
           cx,
           footY,
-          size: 112,
+          size: input.firstCourtyard ? 136 : 112,
           timeSec: input.timeSec,
           phaseOffset: 0,
           alpha: 0.55
@@ -652,7 +688,7 @@ export class PvzRenderer {
       const artworkPath = prototype.artwork ?? oc.artwork;
       const flipHorizontal = !prototype.artwork && !oc.facesLeft;
       const footY = originY + clone.row * cellHeight + cellHeight * 0.86;
-      const size = 110;
+      const size = input.firstCourtyard ? 128 : 110;
       const bob = Math.abs(Math.sin(input.timeSec * 4 + clone.row)) * 5;
       const hitFlash =
         clone.unitId !== undefined
@@ -741,7 +777,7 @@ export class PvzRenderer {
     const { originY, cellHeight } = DEFAULT_GRID_LAYOUT;
 
     for (const shot of shots) {
-      const y = originY + shot.row * cellHeight + cellHeight * 0.49;
+      const y = originY + shot.row * cellHeight + cellHeight * (input.firstCourtyard ? 0.4 : 0.49);
       const color = input.effects?.projectileColors.get(shot.id) ?? '#38bdf8';
 
       ctx.save();
@@ -827,12 +863,17 @@ export class PvzRenderer {
 
     for (const muzzle of fx.muzzleFlashes) {
       const t = muzzle.life / muzzle.maxLife;
-      const y = originY + muzzle.row * cellHeight + cellHeight * 0.49;
+      const y = originY + muzzle.row * cellHeight + cellHeight * (input.firstCourtyard ? 0.4 : 0.49);
       ctx.save();
-      ctx.globalAlpha = t * 0.85;
-      ctx.fillStyle = muzzle.color;
+      ctx.globalAlpha = t;
+      const radius = 14 + (1 - t) * 13;
+      const light = ctx.createRadialGradient(muzzle.x, y, 2, muzzle.x, y, radius);
+      light.addColorStop(0, '#ffffff');
+      light.addColorStop(.35, muzzle.color);
+      light.addColorStop(1, 'rgba(159,242,255,0)');
+      ctx.fillStyle = light;
       ctx.beginPath();
-      ctx.arc(muzzle.x, y, 10 + (1 - t) * 14, 0, Math.PI * 2);
+      ctx.arc(muzzle.x, y, radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -952,21 +993,6 @@ export class PvzRenderer {
       title += '  ·  选择位置';
       line = occupied ? '这里已经有人了，换个空格吧。'
         : '点草皮上的空格部署，右键取消。';
-    } else if (input.placedUnits.length && cards.length === 1 &&
-        !input.feedbackCardId && !(input.hoverWorld && pointInRect(input.hoverWorld, getCardSlotRect(0)))) {
-      const remaining = (input.totalSpawns ?? 0) - (input.spawnedCount ?? 0) + input.previewClones.length;
-      title = `${card.oc.name}  ·  还剩 ${remaining} 名敌人`;
-      if (input.guardAvailable && !input.guardAvailable.some(Boolean)) {
-        line = '守卫已出动，别让复制体再靠近庭院。';
-      } else if (!input.nextSpawn) {
-        line = '最后一战！拦住紫色复制体，守住左侧的庭院。';
-      } else if (!input.previewClones.length) {
-        line = `下一名敌人将在 ${Math.ceil(input.nextSpawn.ticksLeft / FIXED_TICK_RATE)} 秒后从右侧出现。`;
-      } else if (input.placedUnits.length === 1) {
-        line = missing > 0 ? `再收集 ${missing} GP，就能部署第二名射手。` : '再部署一名射手，就能一起攻击。';
-      } else {
-        line = '守卫可以清空这条路上的敌人，但只能出动一次。';
-      }
     } else if (cooldown) {
       title += '  ·  冷却中';
       line = form.archetype === 'shooter'
@@ -1004,7 +1030,8 @@ export class PvzRenderer {
     ctx: CanvasRenderingContext2D,
     input: PvzRenderInput
   ): void {
-    this.drawWoodPlaque(ctx, HUD_LAYOUT.seedBank, 12);
+    const compact = input.cards?.length === 1;
+    this.drawWoodPlaque(ctx, compact ? { ...HUD_LAYOUT.seedBank, w: 214 } : HUD_LAYOUT.seedBank, 12);
 
     // Balance and pickup destination.
     const gpRect = HUD_LAYOUT.gpCounter;
@@ -1045,7 +1072,7 @@ export class PvzRenderer {
     ctx.fillText(`${input.resource} GP`, centerX, gpRect.y + 78, gpRect.w - 22);
 
     const cards = input.cards ?? input.content.defenderCards;
-    if (cards.length <= 3 && input.cards) this.drawTactics(ctx, input, cards);
+    if (!compact && cards.length <= 3 && input.cards) this.drawTactics(ctx, input, cards);
 
     for (let i = 0; i < HUD_LAYOUT.cardSlotCount; i++) {
       const slot = getCardSlotRect(i);
@@ -1220,7 +1247,7 @@ export class PvzRenderer {
     }
 
     // Shovel Slot
-    const sh = HUD_LAYOUT.shovelSlot;
+    const sh = getShovelSlot(cards.length);
     const shovelHovered =
       input.hoverWorld !== null && pointInRect(input.hoverWorld, sh);
     this.drawWoodPlaque(ctx, sh, 12, {
@@ -1349,7 +1376,7 @@ export class PvzRenderer {
 
     // Subtle dark pill behind level name and live spawn progress
     const labelText = input.showWaveCount
-      ? `${input.levelName} · 出场 ${input.spawnedCount ?? 0}/${total}`
+      ? `${input.levelName} · 击退 ${(input.spawnedCount ?? 0) - input.previewClones.length}/${total}`
       : input.levelName;
     ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
     const textW = ctx.measureText(labelText).width + 20;

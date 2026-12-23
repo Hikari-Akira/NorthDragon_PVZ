@@ -14,6 +14,7 @@ import {
   HUD_LAYOUT,
   clientToWorld,
   getCardSlotRect,
+  getShovelSlot,
   pointInRect,
   resizeCanvasToLogicalViewport,
   worldToGrid,
@@ -131,7 +132,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
               <span class="pvz-title-sub">潇洒的转转笔 同人衍生</span>
             </div>
             <div class="pvz-menu-signpost wood-surface">
-              <button class="pvz-wood-btn primary" id="btn-start-lawn" type="button">开始防线</button>
+              <button class="pvz-wood-btn primary" id="btn-start-lawn" type="button">庭院初巡</button>
               <button class="pvz-wood-btn parchment parchment-surface" id="btn-open-almanac" type="button">OC 图鉴</button>
               <button class="pvz-wood-btn parchment parchment-surface" id="btn-open-settings" type="button">选项设置</button>
             </div>
@@ -193,8 +194,12 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       <!-- Battle Result Modal (Victory / Defeat) -->
       <div class="pvz-modal-backdrop hidden" id="modal-result">
         <div class="pvz-wood-modal compact wood-surface">
-          <div class="pvz-modal-header">
-            <h2 id="result-title">防线大捷</h2>
+          <div class="result-crest">
+            <img src="${escapeHtml(content.defenderCardById.get(defaultLevel.cards?.[0] ?? '')?.oc.artwork ?? '')}" alt="" />
+            <div>
+              <h2 id="result-title">防线大捷</h2>
+              <div id="result-verdict"></div>
+            </div>
           </div>
           <div class="pvz-result-summary">
             <div class="pvz-result-stat parchment-surface">
@@ -202,7 +207,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
               <span class="pvz-result-stat-val" id="result-time">0 秒</span>
             </div>
             <div class="pvz-result-stat parchment-surface">
-              <span class="pvz-result-stat-label">敌方出场</span>
+              <span class="pvz-result-stat-label">已击退</span>
               <span class="pvz-result-stat-val" id="result-spawns">0/0</span>
             </div>
             <div class="pvz-result-stat parchment-surface">
@@ -380,6 +385,8 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   };
 
   const syncSettingsUi = () => {
+    root.querySelector('#btn-start-lawn')!.textContent = currentSave.clearedLevels.includes(defaultLevelId)
+      ? '再战 · ' + defaultLevel.name : defaultLevel.name;
     btnSettingSpeed.textContent = `${currentSave.settings.defaultSpeed}x`;
     btnSettingMute.textContent = currentSave.settings.muted ? '开启' : '关闭';
     if (!session.isBattleActive) {
@@ -474,15 +481,20 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     clearHover();
     resultTitle.textContent = outcome === 'won' ? '防线大捷' : '防线失守';
     resultTime.textContent = `${(snap.tick / FIXED_TICK_RATE).toFixed(1)} 秒`;
-    resultSpawns.textContent = `${snap.spawned}/${snap.totalSpawns}`;
+    resultSpawns.textContent = `${snap.spawned - snap.clones.length}/${snap.totalSpawns}`;
     resultResource.textContent = `${snap.resource} GP`;
     const guardsLeft = snap.guardAvailable.filter(Boolean).length;
+    modalResult.classList.toggle('lost', outcome === 'lost');
+    const intact = guardsLeft === (session.activeLanes?.length ?? snap.guardAvailable.length);
+    root.querySelector('#result-verdict')!.textContent = outcome === 'lost'
+      ? '最后一道防线被突破了'
+      : intact ? '全数击退，守卫未出动！' : '守卫救场，庭院守住了！';
     resultGuards.textContent = `${guardsLeft}/${session.activeLanes?.length ?? snap.guardAvailable.length}`;
     resultNote.classList.toggle('hidden', outcome !== 'lost');
     if (outcome === 'lost') {
       resultNote.textContent = snap.defenders.length
         ? '守卫只能出动一次。试试在同一行补一名射手，一起攻击。'
-        : '划过金币即可拾取。把射手放在草皮左端，能在敌人靠近前多打几次。';
+        : '开局就能放一名射手。把她放在草皮左端，再捡金币补上第二名。';
     }
     modalResult.classList.remove('hidden');
     syncPauseBanner();
@@ -724,9 +736,35 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     hoverGrid = cell && session.activeLanes && !session.activeLanes.includes(cell.row) ? null : cell;
   };
 
+  // Keep click-then-click intact. A press leaving the card starts a drag and
+  // the ordinary canvas click on release uses the same deployment checks.
+  let pressedSlot: number | null = null;
+  canvas.addEventListener('mousedown', (ev) => {
+    pressedSlot = null;
+    if (ev.button !== 0 || isAnyBlockingModalOpen() || session.isBattleFinished) return;
+    const point = clientToWorld(canvas, ev.clientX, ev.clientY);
+    if (!point) return;
+    const slot = session.cards.findIndex((_, i) => pointInRect(point, getCardSlotRect(i)));
+    if (slot >= 0) pressedSlot = slot;
+  });
+  window.addEventListener('mouseup', () => { pressedSlot = null; });
+  window.addEventListener('blur', () => { pressedSlot = null; });
+
   canvas.addEventListener('mousemove', (ev) => {
     if (isAnyBlockingModalOpen()) return;
     updatePointer(ev.clientX, ev.clientY);
+    if (pressedSlot !== null && hoverWorld && ev.buttons === 1 &&
+        !pointInRect(hoverWorld, getCardSlotRect(pressedSlot))) {
+      const card = session.cards[pressedSlot];
+      if (card && session.selectedCardId !== card.cardId) session.selectCard(card.cardId, performance.now());
+      pressedSlot = null;
+    }
+    const pointer = hoverWorld;
+    const cards = session.cards;
+    const button = pointer && ([HUD_LAYOUT.menuButton, HUD_LAYOUT.speedButton, HUD_LAYOUT.pauseButton,
+      getShovelSlot(cards.length)].some(rect => pointInRect(pointer, rect)) ||
+      cards.some((_, i) => pointInRect(pointer, getCardSlotRect(i))));
+    canvas.style.cursor = button ? 'pointer' : hoverGrid && (session.selectedCardId || session.shovelActive) ? 'crosshair' : 'default';
     if (hoverWorld && session.isBattleRunning) {
       session.collectAt(hoverWorld.x, hoverWorld.y);
     }
@@ -770,7 +808,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
       return;
     }
 
-    if (pointInRect(hoverWorld, HUD_LAYOUT.shovelSlot)) {
+    if (pointInRect(hoverWorld, getShovelSlot(session.cards.length))) {
       session.toggleShovel();
       refreshDebugLine();
       return;
@@ -848,6 +886,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         if (!card) continue;
         placedUnits.push({
           unitId: def.id,
+          nextActionTick: def.nextActionTick,
           row: def.row,
           col: def.col,
           card,
@@ -875,10 +914,17 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         });
       }
 
-      const waveProgress =
-        snapshot.totalSpawns > 0 ? snapshot.spawned / snapshot.totalSpawns : 1;
+      // Count the damage already dealt, without claiming a win on the last spawn.
+      const healthLeft = snapshot.clones.reduce((hp, unit) => {
+        const entry = content.clonePrototypeById.get(unit.prototypeId);
+        return hp + (entry ? unit.hp / entry.prototype.baseHp : 1);
+      }, 0);
+      const waveProgress = snapshot.totalSpawns
+        ? (snapshot.spawned - healthLeft) / snapshot.totalSpawns : 1;
 
       renderer.render(ctx, dpr, {
+        firstCourtyard: snapshot.levelId === 'level_01_test',
+        cleared: currentSave.clearedLevels.includes(snapshot.levelId),
         timeSec: snapshot.tick / FIXED_TICK_RATE,
         content,
         resource: snapshot.resource,

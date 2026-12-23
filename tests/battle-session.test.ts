@@ -262,7 +262,7 @@ describe('BattleSession integration and UX guards', () => {
     expect(session.currentSnapshot?.guardAvailable.filter(Boolean).length).toBeGreaterThanOrEqual(4);
   });
 
-  it('isolates the tutorial deck and wins from mouse pickups with one shooter', () => {
+  it('lets the guard rescue a lone shooter but rewards reinforcing the lane', () => {
     const session = new BattleSession(content, 'level_01_test');
     session.startBattle('level_01_test', 2026, 2);
     expect(session.cards.map(card => card.cardId)).toEqual(['oc_161:base']);
@@ -276,17 +276,14 @@ describe('BattleSession integration and UX guards', () => {
     let finished = false;
     for (let now = 50; now < 50000 && !finished; now += 50) {
       const result = session.advanceFrame(now);
-      if (result.snapshot!.tick <= 12 * 30) {
-        for (const drop of result.snapshot!.drops) session.collectAt(drop.x, drop.y);
-      }
-      if (now === 6000) {
+      if (now === 1000) {
         session.selectCard('oc_161:base', now);
         expect(session.clickCell(2, 0, now)).toBe('ok');
       }
       finished = !!result.justFinished;
     }
     expect(session.currentSnapshot).toMatchObject({ status: 'won', resource: 0, spawned: 3 });
-    expect(session.currentSnapshot?.guardAvailable[2]).toBe(true);
-    expect(session.startBattle()).toMatchObject({ resource: 50, drops: [], tick: 0 });
+    expect(session.currentSnapshot?.guardAvailable[2]).toBe(false);
+    expect(session.startBattle()).toMatchObject({ resource: 100, drops: [], tick: 0 });
   });
 });

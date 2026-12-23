@@ -71,6 +71,7 @@ export const OcConfigSchema = z.object({
   description: z.string().min(1),
   artwork: RelativeAssetPathSchema,
   portrait: RelativeAssetPathSchema.optional(),
+  battleSheet: RelativeAssetPathSchema.optional(),
   facesLeft: z.boolean().optional(),
   themeColor: HexColorSchema,
   defenderForms: z.array(DefenderFormSchema),

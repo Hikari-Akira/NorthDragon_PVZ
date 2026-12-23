@@ -16,13 +16,14 @@
 
 ## 1. OC 配置 (`data/ocs/*.json`)
 
-### 字段说明（Phase 0C.1）
+### 字段说明（Phase 0C.2）
 - `id` *(string, 必填)*：永久 OC ID，必须全局唯一且建议与文件名一致。
 - `name` *(string, 必填)*：游戏内展示名称。
 - `author` *(string, 可选)*：OC 创作者/群友昵称。
 - `description` *(string, 必填)*：图鉴简介与群内设定文案。
 - `artwork` *(string, 必填)*：立绘相对路径（例如 `./assets/ocs/demo.png`，对应 `public/assets/ocs/demo.png`；若文件暂不存在，渲染层会自动回退为占位卡片）。
 - `portrait` 为可选的图鉴立绘，使用 `./assets/...` 相对路径。战场与头像继续用 `artwork` 的透明图。
+- `battleSheet` 可选，填写射手动作图相对路径。第一行按三个正方形格子横排蓄力、出手、待机，角色自带朝右方向。只读第一行，其他区域不参与游戏。没有动作图的角色沿用 `artwork`。
 - `facesLeft` 标明战斗图原本是否朝左，默认朝右。守方在场上朝右，未另配贴图的复制体朝左并以紫色区分。专用攻方贴图应朝左。
 - `themeColor` *(string, 必填)*：占位卡与特效主色调（Hex 颜色，如 `#4a90d9`）。
 - `defenderForms` *(array, 必填，可为空数组但建议至少 1 个)*：该 OC 作为守方出战的形态列表：
@@ -74,7 +75,7 @@
 - `startingResource` *(number)*：初始金币数，单位为 GP。
 - `activeLanes` 可选，填写开放行号，至少一行且互不重复，省略时全部开放。守卫、部署和出怪使用同一组行号。未开放行连成裸土地。
 - `cards` 可选，按卡槽顺序列出 1～8 个不同的 `ocId:formId`，省略时允许全部卡。关卡加载时检查引用，实战只允许部署本关的卡。
-- `skyDrop` 可选，示例为 `{"firstSec":1,"intervalSec":6,"amount":25}`。首次出现时间和间隔均为正秒数，每次掉落的 GP 数量为正整数。首先按种子选择开放行和列，若该行上方是泥地，金币落在泥地，避免遮挡可用格。同一位置已有金币时会顺延检查空列。省略此项则没有定时金币。旧字段 `ambientGainPerSec` 仅兼容 0，正值在加载时会报错。
+- `skyDrop` 可选，示例为 `{"firstSec":4,"intervalSec":5.5,"amount":25}`。首次出现时间和间隔均为正秒数，每次掉落的 GP 数量为正整数。首先按种子选择开放行和列，若该行上方是泥地，金币落在泥地，避免遮挡可用格。同一位置已有金币时会顺延检查空列。省略此项则没有定时金币。旧字段 `ambientGainPerSec` 仅兼容 0，正值在加载时会报错。
 - `waves` *(array)*：每项生成一个复制体。按时间升序执行，同一 Tick 按文件顺序生成。关卡可参考 [level_01_test.json](../data/levels/level_01_test.json)。
   - `timeSec` 为从开局算起的非负秒数，0 表示开局即出现。
   - `lane` 为从 0 开始的行号，当前庭院 0～4 从上到下。

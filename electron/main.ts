@@ -151,11 +151,13 @@ async function runVisualVerification(
   await delay(250);
   const battleStartDebug = await readDebug();
   const courtyardShot = await saveShot('01-battle-start-empty.png');
-  await delay(2300);
+  await delay(1350);
+  await saveShot('01-place-shooter.png');
+  await delay(3000);
   const coinShot = await saveShot('01-first-gold.png');
   const firstCoinDebug = await readDebug();
   const openingOk = !courtyardShot.equals(menuShot) && !coinShot.equals(courtyardShot) &&
-    firstCoinDebug.includes('掉落: 1') && firstCoinDebug.includes('资源: 50');
+    firstCoinDebug.includes('掉落: 1') && firstCoinDebug.includes('资源: 100');
   log(`Opening frames updated: ${openingOk}; ${firstCoinDebug}`);
 
   // Preserve five-lane interaction coverage in the isolated F3 regression battle.
@@ -237,6 +239,7 @@ async function runVisualVerification(
     await delay(250);
   }
   if (!defeatVisible) throw new Error('Empty battle failed to reach the result screen');
+  await delay(1050);
   await saveShot('09-defeat-modal.png');
   const defeatDebug = await readDebug();
   const goldLabel = await win.webContents.executeJavaScript(
@@ -255,7 +258,7 @@ async function runVisualVerification(
   await delay(150);
   const filesAfterRestart = fs.readdirSync(getSaveDir());
   const defeatCleanOk = !!defeatHint?.includes('金币') &&
-    goldLabel === '50 GP' && defeatDebug.includes('资源: 50') && defeatDebug.includes('状态: lost') && defeatTitle === '防线失守' &&
+    goldLabel === '100 GP' && defeatDebug.includes('资源: 100') && defeatDebug.includes('状态: lost') && defeatTitle === '防线失守' &&
     filesAfterDefeat.length === 0 && filesAfterRestart.length === 0 &&
     (await readDebug()).includes('状态: running');
 
@@ -286,14 +289,13 @@ async function runVisualVerification(
   };
 
   // Play the same one-lane fight as the player. Never inject money or units.
-  await waitForTick(248, 15000);
-  const pickedUpDebug = await readDebug();
+  const openingBalanceDebug = await readDebug();
   await clickWorld(188, 69);
   await clickWorld(309, 358);
   const lockedLaneDebug = await readDebug();
   await clickWorld(309, 490);
   const firstDeployDebug = await readDebug();
-  await waitForTick(382, 10000);
+  await waitForTick(271, 10000);
   await saveShot('03-live-combat-early.png');
 
   // Test blur auto-pause and no auto-resume on focus
@@ -320,13 +322,21 @@ async function runVisualVerification(
     `document.getElementById('btn-banner-resume').click()`
   );
 
-  await waitForTick(980, 25000);
-  await clickWorld(188, 69);
-  await clickWorld(427, 490);
+  await waitForTick(655, 25000);
+  const pickedUpDebug = await readDebug();
+  const startCard = await toClientDipPoint(188, 69);
+  const targetCell = await toClientDipPoint(427, 490);
+  win.webContents.sendInputEvent({ type: 'mouseDown', ...startCard, button: 'left', clickCount: 1 });
+  win.webContents.sendInputEvent({ type: 'mouseMove', ...targetCell, modifiers: ['leftbuttondown'] });
+  await delay(100);
+  win.webContents.sendInputEvent({ type: 'mouseUp', ...targetCell, button: 'left', clickCount: 1 });
+  await delay(170);
   const secondDeployDebug = await readDebug();
-  await waitForTick(1060, 8000);
+  await waitForTick(789, 8000);
+  await saveShot('05-last-wave.png');
+  await waitForTick(1015, 8000);
   await saveShot('05-live-combat-mid.png');
-  const pickupsOk = pickedUpDebug.includes('资源: 100') &&
+  const pickupsOk = openingBalanceDebug.includes('资源: 100') && pickedUpDebug.includes('资源: 100') &&
     lockedLaneDebug.includes('守方: 0') && lockedLaneDebug.includes('选中: oc_161:base') &&
     firstDeployDebug.includes('守方: 1') && firstDeployDebug.includes('资源: 0 ') &&
     secondDeployDebug.includes('守方: 2') && secondDeployDebug.includes('资源: 0 ');
@@ -341,7 +351,7 @@ async function runVisualVerification(
     if (victoryVisible) break;
     await delay(200);
   }
-  await delay(300);
+  await delay(1150);
   const resultTitleText = (await win.webContents.executeJavaScript(
     `document.getElementById('result-title').textContent`
   )) as string;
@@ -360,7 +370,7 @@ async function runVisualVerification(
     afterRestartDebug.includes('模式: battle') &&
     afterRestartDebug.includes('守方: 0') &&
     afterRestartDebug.includes('攻方: 0') &&
-    afterRestartDebug.includes('资源: 50') && afterRestartDebug.includes('出场: 0/3');
+    afterRestartDebug.includes('资源: 100') && afterRestartDebug.includes('出场: 0/3');
 
   // Verify F3 isolated showcase shows real artwork AND missing-art placeholder with name & HP bar
   await win.webContents.executeJavaScript(
@@ -697,13 +707,15 @@ app.whenReady().then(() => {
                 img.src = src;
               });
               const realImg = await loadImg('./assets/ocs/oc_161.png');
+              const earthImg = await loadImg('./assets/backgrounds/courtyard-earth.png');
+              const actionImg = await loadImg('./assets/ocs/oc_161_actions.png');
               const courtyardImg = await loadImg('./assets/backgrounds/courtyard-ground.png');
               const menuImg = await loadImg('./assets/backgrounds/main-menu.png');
               const missingImg = await loadImg('./assets/ocs/not_found_placeholder.png');
               const runtime = await window.desktopBridge.getRuntimeInfo();
               const save = await window.desktopBridge.loadSave();
               const envText = document.querySelector('#env-badge')?.textContent || '';
-              return { realImg, courtyardImg, menuImg, missingImg, runtime, saveStatus: save.status, envText };
+              return { realImg, earthImg, actionImg, courtyardImg, menuImg, missingImg, runtime, saveStatus: save.status, envText };
             })()
           `);
           console.log('SMOKE_CHECK_RESULT:', JSON.stringify(report));
@@ -715,6 +727,7 @@ app.whenReady().then(() => {
             fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf-8');
           }
           const ok =
+            report.earthImg.ok && report.actionImg.ok &&
             report.realImg.ok &&
             report.realImg.w >= 128 &&
             report.courtyardImg.ok &&

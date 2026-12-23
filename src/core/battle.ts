@@ -198,7 +198,7 @@ export class Battle {
     const row = lanes ? lanes[this.rng.nextInt(0, lanes.length)]! : this.rng.nextInt(0, this.level.rows);
     // Use the unused strip above the lane so a pickup never masks a deployment target.
     const landingY = lanes && row > 0 && !lanes.includes(row - 1)
-      ? cellY(row - 1) - 12 : cellY(row);
+      ? cellY(row - 1) - 36 : cellY(row);
     let col = this.rng.nextInt(0, this.level.cols);
     for (let i = 1; i < this.level.cols; i++) {
       if (!this.drops.some(d => d.landingY === landingY && Math.abs(d.x - cellX(col)) < grid.cellWidth / 2)) break;

@@ -184,9 +184,12 @@ export class BattleEffects {
               color: '#93e4ff', life: 0.26, maxLife: 0.26, kind: 'shards'
             });
           }
+          // The introductory lane shows impact shards and a health bar. Suppress
+          // per-projectile numbers there so a volley reads as a single impact.
+          if (!isDefender && snapshot.levelId === 'level_01_test') break;
           this.floatingTexts.push({
             x: event.x + (isDefender ? -10 : 8),
-            y: rowFootY(event.row) - 103,
+            y: rowFootY(event.row) - 132,
             vy: -44,
             text: `-${event.damage}`,
             color: isDefender ? '#fca5a5' : event.armorAbsorbed > 0 ? '#bde9ff' : '#fef9c3',

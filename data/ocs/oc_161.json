@@ -5,6 +5,7 @@
   "description": "向右发射冰晶，自动攻击同一行最靠近的复制体。放在左侧，能在敌人靠近前多打几次。",
   "artwork": "./assets/ocs/oc_161.png",
   "portrait": "./assets/ocs/oc_161_portrait.jpg",
+  "battleSheet": "./assets/ocs/oc_161_actions.png",
   "facesLeft": true,
   "themeColor": "#35bbf3",
   "defenderForms": [
@@ -14,7 +15,7 @@
       "archetype": "shooter",
       "cost": 100,
       "cooldownSec": 5,
-      "maxHp": 300,
+      "maxHp": 160,
       "params": {
         "damage": 20,
         "attackIntervalSec": 1.4,
@@ -26,8 +27,8 @@
     "prototypeId": "clone_161",
     "displayName": "普通复制体",
     "baseHp": 220,
-    "baseSpeed": 34,
-    "attackDamage": 22,
+    "baseSpeed": 52,
+    "attackDamage": 55,
     "attackIntervalSec": 0.9
   }
 }

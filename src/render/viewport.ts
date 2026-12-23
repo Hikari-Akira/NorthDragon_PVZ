@@ -33,6 +33,11 @@ export const HUD_LAYOUT = {
   menuButton: { x: 1450, y: 18, w: 126, h: 48 } satisfies Rect
 } as const;
 
+// Drawing and picking share the same slot, including on the compact single-card tray.
+export function getShovelSlot(cardCount: number): Rect {
+  return cardCount === 1 ? { ...HUD_LAYOUT.shovelSlot, x: 250 } : HUD_LAYOUT.shovelSlot;
+}
+
 export function getCardSlotRect(index: number): Rect {
   return {
     x: HUD_LAYOUT.cardStartX + index * (HUD_LAYOUT.cardWidth + HUD_LAYOUT.cardGap),
