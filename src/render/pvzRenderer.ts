@@ -6,6 +6,7 @@ import type {
 import type { EquipmentConfig } from '@/content/schemas';
 import type { BattleSnapshot, Drop, Projectile } from '@/core/battleTypes';
 import { FIXED_TICK_RATE, LOGICAL_HEIGHT, LOGICAL_WIDTH, secondsToTicks } from '@/core/constants';
+import type { WaveProgressState } from '@/core/waveProgress';
 import type { BattleEffects } from './battleEffects';
 import { castPose, drawFirstGuide, drawOpeningLawn, type CastPose } from './firstCourtyard';
 import { drawGoldPiece } from './goldPiece';
@@ -63,6 +64,7 @@ export interface PvzRenderInput {
   hoverWorld: WorldPoint | null;
   hoverGrid: GridCoord | null;
   waveProgress: number;
+  waveState?: WaveProgressState;
   levelName: string;
   showDebugGrid?: boolean;
   insufficientCardId?: string | null;
@@ -1342,45 +1344,92 @@ export class PvzRenderer {
     ctx.fillStyle = '#241a10';
     fillRoundedRect(ctx, barX, barY, barW, barH, 7);
 
-    const clamped = Math.max(0, Math.min(1, input.waveProgress));
+    const clamped = Math.max(0, Math.min(1, input.waveState ? input.waveState.ratio : input.waveProgress));
     const fillW = Math.round(barW * clamped);
     if (fillW > 0) {
-      ctx.fillStyle = '#6cc63d';
+      ctx.fillStyle = input.waveState?.finalWaveStarted && input.status !== 'won'
+        ? '#84cc16'
+        : '#6cc63d';
       fillRoundedRect(ctx, barX + barW - fillW, barY + 3, fillW, barH - 6, 5);
     }
 
-    const total = input.totalSpawns ?? 0;
-    if (input.showWaveCount && total > 0 && total <= 15) {
-      ctx.strokeStyle = 'rgba(255, 248, 220, 0.35)';
-      ctx.lineWidth = 1.5;
-      for (let i = 1; i < total; i++) {
-        const tx = barX + barW * (1 - i / total);
-        ctx.beginPath();
-        ctx.moveTo(tx, barY + 5);
-        ctx.lineTo(tx, barY + barH - 5);
-        ctx.stroke();
-      }
-    }
-
     const flagState = this.imageCache.get(ASSET_PATHS.waveFlag);
-    const flagRatios = input.showWaveCount ? (total > 0 ? [1] : []) : [0.5, 0.92];
-    for (const ratio of flagRatios) {
-      const fx = barX + barW * (1 - ratio);
-      if (flagState.status === 'loaded') {
-        ctx.drawImage(flagState.image, fx - 8, barY - 28, 26, 26);
-      } else {
-        ctx.fillStyle = '#dc2626';
-        ctx.fillRect(fx, barY - 14, 10, 10);
+    const waveState = input.waveState;
+    const tick = input.battleTick ?? 0;
+
+    if (waveState) {
+      for (const marker of waveState.markers) {
+        const fx = barX + barW * (1 - marker.ratio);
+        const reached = tick >= marker.atTick || input.status === 'won';
+        const approaching = waveState.approachingWave?.atTick === marker.atTick;
+        const pulse = approaching ? Math.sin(input.timeSec * 10) : 0;
+        const lift = reached ? 34 : approaching ? 27 + pulse * 3 : 22;
+        const size = marker.isFinal ? 28 : 24;
+
+        ctx.save();
+        if (approaching) {
+          ctx.fillStyle = `rgba(253, 224, 71, ${0.45 + pulse * 0.2})`;
+          ctx.beginPath();
+          ctx.arc(fx, barY - lift + size * 0.45, size * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Flag pole anchored into the top rail of the progress bar
+        ctx.strokeStyle = reached ? '#fef08a' : '#784b20';
+        ctx.lineWidth = reached || marker.isFinal ? 3 : 2;
+        ctx.beginPath();
+        ctx.moveTo(fx, barY + 3);
+        ctx.lineTo(fx, barY - lift + 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = reached || approaching ? 1 : 0.82;
+        if (flagState.status === 'loaded') {
+          ctx.drawImage(flagState.image, fx - size * 0.34, barY - lift, size, size);
+        } else {
+          ctx.fillStyle = marker.isFinal ? '#dc2626' : '#f59e0b';
+          ctx.fillRect(fx, barY - lift, 12, 10);
+        }
+        if (marker.isFinal && (approaching || reached)) {
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(fx, barY + 3, 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    } else {
+      for (const ratio of [0.5, 0.92]) {
+        const fx = barX + barW * (1 - ratio);
+        if (flagState.status === 'loaded') {
+          ctx.drawImage(flagState.image, fx - 8, barY - 28, 26, 26);
+        } else {
+          ctx.fillStyle = '#dc2626';
+          ctx.fillRect(fx, barY - 14, 10, 10);
+        }
       }
     }
 
-    // Subtle dark pill behind level name and live spawn progress
-    const labelText = input.showWaveCount
-      ? `${input.levelName} · 击退 ${(input.spawnedCount ?? 0) - input.previewClones.length}/${total}`
-      : input.levelName;
+    // Moving diamond cursor riding the leading edge of the bar
+    if (waveState) {
+      const cursorX = barX + barW - fillW;
+      const cursorY = barY + barH / 2;
+      ctx.save();
+      ctx.translate(cursorX, cursorY);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = waveState.finalWaveWarning ? '#fde047' : '#83dbfe';
+      ctx.strokeStyle = INK_BROWN;
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(-7, -7, 14, 14);
+      ctx.strokeRect(-7, -7, 14, 14);
+      ctx.restore();
+    }
+
+    // Subtle dark pill behind level name (kill/spawn totals stay in result modal & F3)
+    const labelText = input.levelName;
     ctx.font = 'bold 14px "Microsoft YaHei", sans-serif';
     const textW = ctx.measureText(labelText).width + 20;
-    const pillGap = input.showWaveCount && total > 0 ? 22 : 12;
+    const pillGap = waveState && waveState.markers.length > 0 ? 24 : 12;
     ctx.fillStyle = 'rgba(40, 24, 10, 0.78)';
     fillRoundedRect(ctx, barX - textW - pillGap, barY + 1, textW, barH - 2, 8);
     ctx.strokeStyle = INK_BROWN;

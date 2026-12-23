@@ -93,7 +93,8 @@ export const WaveSpawnSchema = z.object({
   timeSec: z.number().min(0),
   lane: z.number().int().min(0),
   prototypeId: StableIdSchema,
-  equipmentId: StableIdSchema.optional()
+  equipmentId: StableIdSchema.optional(),
+  majorWave: z.boolean().optional()
 });
 
 export const LevelConfigSchema = z.object({

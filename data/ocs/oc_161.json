@@ -18,7 +18,7 @@
       "maxHp": 160,
       "params": {
         "damage": 20,
-        "attackIntervalSec": 1.4,
+        "attackIntervalSec": 1.7,
         "projectileSpeed": 420
       }
     }
@@ -27,7 +27,7 @@
     "prototypeId": "clone_161",
     "displayName": "普通复制体",
     "baseHp": 220,
-    "baseSpeed": 52,
+    "baseSpeed": 32,
     "attackDamage": 55,
     "attackIntervalSec": 0.9
   }

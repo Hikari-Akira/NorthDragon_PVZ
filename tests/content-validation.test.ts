@@ -49,6 +49,10 @@ describe('content bundle & Zod validation', () => {
     expect(() => validate({ activeLanes: [2, 2] })).toThrow(/重复/);
     expect(() => validate({ cards: ['bad:base'] })).toThrow(/未知出战卡/);
     expect(() => validate({ cards: ['oc_161:base', 'oc_161:base'] })).toThrow(/重复/);
+    expect(LevelConfigSchema.safeParse({
+      ...level,
+      waves: [{ timeSec: 5, lane: 2, prototypeId: 'clone_161', majorWave: 'yes' }]
+    }).success).toBe(false);
   });
 
   it('rejects duplicate OC IDs', () => {

@@ -19,6 +19,11 @@ export class BattleSound {
     if (this.context?.state === 'suspended') void this.context.resume().catch(() => {});
   }
 
+  getOutput(): { context: AudioContext; bus: GainNode } | null {
+    if (!this.context || !this.bus) return null;
+    return { context: this.context, bus: this.bus };
+  }
+
   play(events: readonly BattleEvent[], muted: boolean): void {
     const context = this.context;
     const bus = this.bus;

@@ -9,7 +9,9 @@
   "skyDrop": { "firstSec": 4, "intervalSec": 5.5, "amount": 25 },
   "waves": [
     { "timeSec": 7, "lane": 2, "prototypeId": "clone_161" },
-    { "timeSec": 29, "lane": 2, "prototypeId": "clone_161" },
-    { "timeSec": 33, "lane": 2, "prototypeId": "clone_161" }
+    { "timeSec": 24, "lane": 2, "prototypeId": "clone_161" },
+    { "timeSec": 43, "lane": 2, "prototypeId": "clone_161", "majorWave": true },
+    { "timeSec": 46.5, "lane": 2, "prototypeId": "clone_161" },
+    { "timeSec": 50, "lane": 2, "prototypeId": "clone_161" }
   ]
 }

@@ -116,7 +116,8 @@ export function firstTip(input: PvzRenderInput): Tip | null {
   }
   if (input.feedbackKind === 'cooldown' && cd) return { text: '卡片还要 ' + Math.ceil(cd / FIXED_TICK_RATE) + ' 秒' };
   if (input.feedbackKind === 'insufficient' && missing > 0) return { text: '还差 ' + missing + ' GP，划过金币就能拾取', focus: 'coin' };
-  if (stage === 1 && wait <= 3.4) return { text: '最后一波  ·  两名敌人正在接近！', urgent: true, focus: 'entry' };
+  if (input.waveState?.finalWaveWarning) return { text: '最后一波即将来袭！', urgent: true, focus: 'entry' };
+  if (input.waveState?.approachingWave) return { text: '一大波敌人正在接近！', urgent: true, focus: 'entry' };
   if (input.guardAvailable && !input.guardAvailable.some(Boolean)) return { text: '守卫已经出动，别让敌人再靠近庭院', urgent: true };
   if (input.cleared) return null;
   if (!count && !cd && missing <= 0) return { text: '点击左上角的伊斯塔卡片', focus: 'slot' };
@@ -124,7 +125,7 @@ export function firstTip(input: PvzRenderInput): Tip | null {
   if (input.status === 'paused') return null;
   if (count < 2 && input.resource === 0 && input.drops?.length) return { text: '鼠标划过金币即可拾取', focus: 'coin' };
   if (!stage && wait <= 2.4) return { text: '敌人从右边来，伊斯塔会自动攻击', focus: 'entry' };
-  if (count && stage === 1 && !enemy) return { text: '第一名敌人已击退，准备迎战最后一波' };
+  if (count && stage >= 1 && !enemy && !input.waveState?.finalWaveStarted) return { text: '敌人已击退，趁空档再补防吧' };
   if (input.hoverWorld && pointInRect(input.hoverWorld, getCardSlotRect(0))) {
     return { text: '伊斯塔  ·  向右发射冰晶，攻击最近的敌人' };
   }

@@ -30,7 +30,7 @@ function play(speed: 1 | 2, fps: number, seed: number) {
 }
 
 describe('real level and frame scheduling', () => {
-  it('opens just the center lane, one shooter and three ordinary clones', () => {
+  it('opens just the center lane, one shooter and five ordinary clones', () => {
     const battle = new Battle(content, level);
     expect(battle.snapshot().guardAvailable).toEqual([false, false, true, false, false]);
     expect(battle.snapshot().nextSpawn).toEqual({ row: 2, ticksLeft: 210, armored: false });
@@ -49,10 +49,12 @@ describe('real level and frame scheduling', () => {
     expect(battle.command({ type: 'collect', x: sky.x, y: sky.y })).toBe('no-drop');
     expect(battle.command({ type: 'collect', x: falling.x, y: falling.y })).toBe('ok');
     expect(battle.snapshot().resource).toBe(25);
-    run(battle, 25 * 30 - 156);
-    expect(battle.snapshot()).toMatchObject({ spawned: 1, resource: 25, totalSpawns: 3 });
+    run(battle, 23 * 30 - 156);
+    expect(battle.snapshot()).toMatchObject({ spawned: 1, resource: 25, totalSpawns: 5 });
     expect(content.levelById.get(level)?.waves.every(w => w.lane === 2 &&
       w.prototypeId === 'clone_161' && !w.equipmentId)).toBe(true);
+    expect(content.levelById.get(level)?.waves.filter(w => w.majorWave).map(w => w.timeSec))
+      .toEqual([43]);
   });
 
   it('leaves room for picking up missed coins above the lane without overlapping them', () => {
@@ -81,10 +83,11 @@ describe('real level and frame scheduling', () => {
   it('wins reproducibly with the same commands at different frame rates and speeds', () => {
     const regular = play(1, 60, 2026);
     expect(regular.state.status).toBe('won');
-    expect(regular.state.tick).toBeGreaterThanOrEqual(33 * 30);
-    expect(regular.state.tick).toBeLessThanOrEqual(90 * 30);
+    expect(regular.state.tick).toBeGreaterThanOrEqual(50 * 30);
+    expect(regular.state.tick).toBeLessThanOrEqual(100 * 30);
     expect(regular.events.some(e => e.type === 'armorBreak' || e.type === 'guard')).toBe(false);
-    expect(regular.events.filter(e => e.type === 'spawn').map(e => e.tick)).toEqual([210, 870, 990]);
+    expect(regular.events.filter(e => e.type === 'spawn').map(e => e.tick))
+      .toEqual([210, 720, 1290, 1395, 1500]);
     expect(play(2, 10, 2026)).toEqual(regular);
     expect(play(1, 24, 2026)).toEqual(regular);
     expect(play(1, 60, 2026)).toEqual(regular);

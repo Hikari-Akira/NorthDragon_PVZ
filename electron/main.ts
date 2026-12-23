@@ -229,7 +229,7 @@ async function runVisualVerification(
      document.getElementById('btn-start-lawn').click()`
   );
   await clickWorld(1376, 42);
-  const lossDeadline = Date.now() + 75000;
+  const lossDeadline = Date.now() + 90000;
   let defeatVisible = false;
   while (Date.now() < lossDeadline) {
     defeatVisible = await win.webContents.executeJavaScript(
@@ -332,9 +332,9 @@ async function runVisualVerification(
   win.webContents.sendInputEvent({ type: 'mouseUp', ...targetCell, button: 'left', clickCount: 1 });
   await delay(170);
   const secondDeployDebug = await readDebug();
-  await waitForTick(789, 8000);
+  await waitForTick(1220, 18000);
   await saveShot('05-last-wave.png');
-  await waitForTick(1015, 8000);
+  await waitForTick(1490, 16000);
   await saveShot('05-live-combat-mid.png');
   const pickupsOk = openingBalanceDebug.includes('资源: 100') && pickedUpDebug.includes('资源: 100') &&
     lockedLaneDebug.includes('守方: 0') && lockedLaneDebug.includes('选中: oc_161:base') &&
@@ -370,7 +370,7 @@ async function runVisualVerification(
     afterRestartDebug.includes('模式: battle') &&
     afterRestartDebug.includes('守方: 0') &&
     afterRestartDebug.includes('攻方: 0') &&
-    afterRestartDebug.includes('资源: 100') && afterRestartDebug.includes('出场: 0/3');
+    afterRestartDebug.includes('资源: 100') && afterRestartDebug.includes('出场: 0/5');
 
   // Verify F3 isolated showcase shows real artwork AND missing-art placeholder with name & HP bar
   await win.webContents.executeJavaScript(
@@ -580,7 +580,7 @@ async function runVisualVerification(
   const pausedAndExclusivityOk =
     battleStartDebug.includes('模式: battle') &&
     battleStartDebug.includes('守方: 0') &&
-    battleStartDebug.includes('出场: 0/3') &&
+    battleStartDebug.includes('出场: 0/5') &&
     pauseBannerVisible &&
     pausedTick >= 0 &&
     pausedBeforeDebug.includes('状态: paused(manual)') &&

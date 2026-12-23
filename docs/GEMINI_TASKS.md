@@ -1,11 +1,39 @@
 # Gemini 协作记录
 
-## 当前开发任务 · 庭院初巡的原创战斗配乐
+## 当前开发任务 · 0C.3 庭院初巡的节奏与波次进度（已完成，待 Codex 复核）
 
-请 Gemini 直接提交一个接入首关的原创循环配乐实现。目标是让等待射击的几秒也有轻松的律动。以轻拨弦、木质短音和少量钟琴写一段有前后变化的短曲，最后两名敌人出现时加入轻打击乐。保留已有的拾取、命中和结算音效。不要使用现成游戏的录音或旋律。
+**Gemini 已完成节奏调参、基于模拟 tick 的波次进度/旗帜/预警改造及原创循环配乐接入，交由 Codex 复核。**
+
+### 0C.3 与配乐交付摘要（Gemini Helium）
+
+- **最终数值**：[oc_161.json](../data/ocs/oc_161.json) 守方 `attackIntervalSec: 1.7`（原 `1.4`）、普通复制体 `baseSpeed: 32`（原 `52`）；[level_01_test.json](../data/levels/level_01_test.json) 增至 5 名普通敌人（`7s`、`24s`、`43s [majorWave: true]`、`46.5s`、`50s`），保留单路单卡、手动拾取、一次守卫与既有占位。
+- **统一大波节点与进度**：[schemas.ts](../src/content/schemas.ts) 新增可选 `majorWave?: boolean`；新增纯函数模块 [waveProgress.ts](../src/core/waveProgress.ts) 计算 `ratio`、`markers`、`approachingWave`、`finalWaveWarning` 与 `finalWaveStarted`，完全按模拟 tick 与大波时间推进（末波开始后保持 `0.94`，胜利才走满 `1.0`），兼容无标记旧关。[gameApp.ts](../src/app/gameApp.ts) 移除存活血量折算进度，[pvzRenderer.ts](../src/render/pvzRenderer.ts) 改为右向左移动菱形游标 + 大波旗帜（临近高亮、到达升旗），移除逐敌刻度与战斗中“击退 x/y”。[firstCourtyard.ts](../src/render/firstCourtyard.ts) 共用同一大波节点，末波仅预警一次至开打为止，去除 `stage === 1` 与固定“两名”文案。同步更新 [OC_SPEC.md](OC_SPEC.md)。
+- **原创循环配乐**：[battleSound.ts](../src/render/battleSound.ts) 暴露 `getOutput()` 复用 AudioContext 与总音量总线；新增 [courtyardMusic.ts](../src/render/courtyardMusic.ts)（108 BPM、D 大调 / B 小调 8 小节 A/B 段原创拨弦 + 木质低音短音 + 少量钟琴，进入 `finalWaveStarted` 时加入轻鼓/木鱼/沙锤，独立于倍速，用户手势解锁，静音立即归零，暂停/失焦淡出并停定时器，重开/结束/回菜单停止归零且不叠音）。[gameApp.ts](../src/app/gameApp.ts) 限定 `level_01_test` 接入并在取消静音及失焦/切后台时即时同步。
+- **验证结果**：已同步更新 [battle-replay.test.ts](../tests/battle-replay.test.ts)、[battle-session.test.ts](../tests/battle-session.test.ts)、[content-validation.test.ts](../tests/content-validation.test.ts)、[courtyard.test.ts](../tests/courtyard.test.ts) 与 [electron/main.ts](../electron/main.ts)（覆盖空场失败、双射手无守卫稳赢、单射手靠守卫救场、同时间不同敌人数多旗进度完全一致、旧关兼容、`majorWave` 校验与模拟音频静音/暂停恢复/末波打击乐/重开不叠音）。`npm.cmd run check` 通过（9 个测试文件、56 项测试）。按任务单未另出试玩报告或安装包，真实听感与实体鼠标试玩待后续复核。
+
+### 1. 让第一关慢下来，给玩家补防的理由
+
+- 以 1× 的实际手感为准。在 `data/ocs/oc_161.json` 调长守方射手的 `params.attackIntervalSec`，下调普通敌人的 `clonePrototype.baseSpeed`。建议从 1.4 秒调到约 1.7 秒、移速从 52 调到约 32 试起，具体值由 Gemini 联调。保留全局时钟、倍速、弹速和敌方近战间隔。
+- 在 `data/levels/level_01_test.json` 先从 3 名增至 5 名。第一名让玩家看懂射击，第二名衔接捡 GP 和补防，最后三名错开入场形成一波压力。避免长空场、同位重叠或开局扎堆。保留单路单卡、手动拾取、一次守卫和现有占位图。不要增加兵种、装备或制作敌人美术。
+- 常规拾取并补防应能稳守，只放一名应有明显压力。尤其留意减速后空场的首次突破时刻，确保守卫清场后仍有后续敌人进场，完全不操作必须失败。
+
+### 2. 让玩家一眼看出离下一次大波还有多远
+
+- 现有 `waves` 每项是一名敌人的出场记录。用轻量的关卡数据标出大波开始位置，例如给大波首条记录加可选标记。首关一面旗，后续支持多面旗。兼容无标记旧关，保持现有出怪和胜负规则。
+- 移除 `src/app/gameApp.ts` 按存活血量折算进度的逻辑。按模拟 tick 和预排波次节点平滑推进，暂停冻结、倍速同步、重开归零。进度与敌人数量、掉血和击退无关。最后一波开打后保留收尾状态，胜利才走满。
+- 修改 `src/render/pvzRenderer.ts` 的战斗进度条。保留右下角从右向左推进的方向，用移动游标和少量大波旗帜表达位置，临近时突出旗帜，到达时升旗。移除逐敌刻度和战斗中的“击退 x/y”，统计留在结算与调试页。沿用本项目已有图形。
+- `src/render/firstCourtyard.ts` 的预警、进度条旗帜和配乐共用相同大波节点。去掉 `stage === 1`、固定“两名”和“首敌倒下就到末波”的假设。末波预警一次，持续到该波开始，后续逐名入场不重复预警。
+
+### 3. 随实现交付
+
+同步内容校验与 `docs/OC_SPEC.md`。修正 `tests/battle-replay.test.ts`、`tests/battle-session.test.ts`、`tests/courtyard.test.ts` 和 `electron/main.ts` 中绑定旧三人排期的断言与等待。覆盖正常补防、空场失败和多旗进度。用同一组大波时间、不同敌人数的合成数据确认进度一致。运行 `npm.cmd run check`，简述最终数值和结果即可。无需单独试玩报告、另发试玩包或让制作人逐项验收。工作文件放 E 盘。
+
+## 接续任务 · 庭院初巡的原创战斗配乐
+
+接入首关的原创循环配乐。以轻拨弦、木质短音和少量钟琴写一段有前后变化的短曲，进入末波时加入轻打击乐。保留已有的拾取、命中和结算音效。不要使用现成游戏的录音或旋律。
 
 - 在 `src/render/courtyardMusic.ts` 用 Web Audio 实现，复用 `src/render/battleSound.ts` 的 AudioContext 和总音量。只在用户手势解锁后播放。音乐独立于倍速，暂停与失焦时淡出，恢复时继续，静音立即生效，结束、退回主菜单或重开时停止旧曲。避免多次启动叠音或留定时器。
-- 接入点为 `src/app/gameApp.ts` 内现有的 `sound.play(events, currentSave.settings.muted)` 附近。只读取当前 snapshot，限定 `level_01_test`，可用 `spawned >= 2` 切换伴奏。不要改战斗数值、规则、美术或存档格式。Codex 负责本轮首关战斗与画面。
+- 接入点为 `src/app/gameApp.ts` 内现有的 `sound.play(events, currentSave.settings.muted)` 附近。限定 `level_01_test`，读取上面的末波状态切换伴奏，不按已出场人数切换。音乐模块只读战斗状态，不改存档格式。
 - 用模拟音频节点覆盖静音、暂停恢复和重开不叠音，运行 `npm.cmd run check`。交付源码和简短变更说明即可，无需独立试玩报告或另发安装包。工作文件放 E 盘。
 
 下方为历史记录，旧任务已结束。

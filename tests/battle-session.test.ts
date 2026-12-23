@@ -274,7 +274,7 @@ describe('BattleSession integration and UX guards', () => {
     expect(session.selectedCardId).toBeNull();
     session.advanceFrame(0);
     let finished = false;
-    for (let now = 50; now < 50000 && !finished; now += 50) {
+    for (let now = 50; now < 75000 && !finished; now += 50) {
       const result = session.advanceFrame(now);
       if (now === 1000) {
         session.selectCard('oc_161:base', now);
@@ -282,7 +282,7 @@ describe('BattleSession integration and UX guards', () => {
       }
       finished = !!result.justFinished;
     }
-    expect(session.currentSnapshot).toMatchObject({ status: 'won', resource: 0, spawned: 3 });
+    expect(session.currentSnapshot).toMatchObject({ status: 'won', resource: 0, spawned: 5 });
     expect(session.currentSnapshot?.guardAvailable[2]).toBe(false);
     expect(session.startBattle()).toMatchObject({ resource: 100, drops: [], tick: 0 });
   });

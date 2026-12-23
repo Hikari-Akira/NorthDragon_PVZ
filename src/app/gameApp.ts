@@ -4,7 +4,9 @@ import {
 } from '@/app/battleSession';
 import { loadBundledContent, type ContentBundle } from '@/content/registry';
 import { BattleSound } from '@/render/battleSound';
+import { CourtyardMusic } from '@/render/courtyardMusic';
 import { FIXED_TICK_RATE } from '@/core/constants';
+import { computeWaveProgress } from '@/core/waveProgress';
 import {
   PvzRenderer,
   type ClonePreviewUnit,
@@ -323,6 +325,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   let reopenPauseAfterSubModal = false;
 
   const sound = new BattleSound();
+  const music = new CourtyardMusic(() => sound.getOutput());
   const enableSound = () => {
     if (!currentSave.settings.muted) sound.enable();
   };
@@ -506,6 +509,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   };
 
   const startFreshBattle = (levelId = session.levelId) => {
+    music.stop();
     clearHover();
     reopenPauseAfterSubModal = false;
     modalPause.classList.add('hidden');
@@ -523,6 +527,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   };
 
   const backToTitle = () => {
+    music.stop();
     reopenPauseAfterSubModal = false;
     modalPause.classList.add('hidden');
     modalAlmanac.classList.add('hidden');
@@ -591,6 +596,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     if (session.mode === 'preview') {
       startFreshBattle();
     } else {
+      music.stop();
       modalResult.classList.add('hidden');
       menuOverlay.classList.add('hidden');
       session.enterPreviewShowcase();
@@ -659,9 +665,11 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
   });
 
   btnSettingMute.addEventListener('click', () => {
+    const nextMuted = !currentSave.settings.muted;
+    if (!nextMuted) sound.enable();
     void persistSave({
       ...currentSave,
-      settings: { ...currentSave.settings, muted: !currentSave.settings.muted }
+      settings: { ...currentSave.settings, muted: nextMuted }
     });
   });
 
@@ -679,8 +687,25 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
     void refreshSaveInfo();
   });
 
+  const syncBattleMusic = () => {
+    const snap = session.currentSnapshot;
+    const lvl = snap ? content.levelById.get(snap.levelId) : undefined;
+    const ws = snap && lvl ? computeWaveProgress(lvl, snap.tick, snap.status) : undefined;
+    music.sync({
+      active:
+        session.mode === 'battle' &&
+        snap?.levelId === 'level_01_test' &&
+        (snap.status === 'running' || snap.status === 'paused') &&
+        menuOverlay.classList.contains('hidden'),
+      paused: snap?.status === 'paused',
+      muted: currentSave.settings.muted,
+      finalWave: Boolean(ws?.finalWaveStarted)
+    });
+  };
+
   window.addEventListener('blur', () => {
     if (session.handleWindowBlur()) {
+      syncBattleMusic();
       syncPauseBanner();
       refreshDebugLine();
     }
@@ -688,6 +713,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && session.handleWindowBlur()) {
+      syncBattleMusic();
       syncPauseBanner();
       refreshDebugLine();
     }
@@ -849,7 +875,13 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
 
   const frame = (now: number) => {
     const { snapshot, justFinished, events } = session.advanceFrame(now);
+    const activeLevel = snapshot ? content.levelById.get(snapshot.levelId) : undefined;
+    const waveState =
+      snapshot && activeLevel
+        ? computeWaveProgress(activeLevel, snapshot.tick, snapshot.status)
+        : undefined;
     sound.play(events, currentSave.settings.muted);
+    syncBattleMusic();
     if (justFinished) {
       showResultModal(justFinished);
     }
@@ -914,13 +946,7 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         });
       }
 
-      // Count the damage already dealt, without claiming a win on the last spawn.
-      const healthLeft = snapshot.clones.reduce((hp, unit) => {
-        const entry = content.clonePrototypeById.get(unit.prototypeId);
-        return hp + (entry ? unit.hp / entry.prototype.baseHp : 1);
-      }, 0);
-      const waveProgress = snapshot.totalSpawns
-        ? (snapshot.spawned - healthLeft) / snapshot.totalSpawns : 1;
+      const waveProgress = waveState?.ratio ?? 1;
 
       renderer.render(ctx, dpr, {
         firstCourtyard: snapshot.levelId === 'level_01_test',
@@ -936,7 +962,8 @@ export async function mountGameApp(root: HTMLElement): Promise<void> {
         hoverWorld: activeHoverWorld,
         hoverGrid: activeHoverGrid,
         waveProgress,
-        levelName: content.levelById.get(snapshot.levelId)!.name,
+        ...(waveState ? { waveState } : {}),
+        levelName: activeLevel!.name,
         cards: session.cards,
         activeLanes: session.activeLanes,
         nextSpawn: snapshot.nextSpawn,
